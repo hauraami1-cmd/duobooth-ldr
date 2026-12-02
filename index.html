@@ -660,6 +660,7 @@
             lastPartnerCode: '',
             activeCall: null,
             dataConn: null,
+            heartbeatInterval: null,
             localStream: null,
             remoteStream: null,
             partnerSource: 'none',      // 'none' | 'webrtc' | 'simulation' | 'image'
@@ -1441,13 +1442,10 @@
 
         function createLowResStreamForWebRTC(sourceStream) {
             if (!sourceStream) return createDummyVideoStream();
-            const track = sourceStream.getVideoTracks()[0];
-            if (track && track.applyConstraints) {
-                track.applyConstraints({
-                    width: { ideal: 640, max: 720 },
-                    height: { ideal: 480, max: 540 },
-                    frameRate: { ideal: 24, max: 30 }
-                }).catch(() => {});
+            // Hindari mengubah constraints secara paksa pada stream utama yang sedang dipakai video lokal (penyebab freeze di iOS Safari/Mobile)
+            const tracks = sourceStream.getVideoTracks();
+            if (!tracks || tracks.length === 0 || tracks[0].readyState === 'ended') {
+                return createDummyVideoStream();
             }
             return sourceStream;
         }
@@ -1495,7 +1493,11 @@
 
                 peer.on('call', async (call) => {
                     state.lastPartnerCode = call.peer;
-                    const rawStream = state.localStream || (await initCamera()) || createDummyVideoStream();
+                    if (!state.dataConn || !state.dataConn.open) {
+                        const backConn = peer.connect(call.peer, { reliable: true });
+                        if (backConn) setupDataChannel(backConn);
+                    }
+                    const rawStream = (state.localStream && state.localStream.active) ? state.localStream : ((await initCamera()) || createDummyVideoStream());
                     const streamToSend = createLowResStreamForWebRTC(rawStream);
                     call.answer(streamToSend);
                     handleIncomingCall(call);
@@ -1503,7 +1505,11 @@
 
                 peer.on('disconnected', () => {
                     if (peer && !peer.destroyed) {
-                        peer.reconnect();
+                        setTimeout(() => {
+                            if (peer && !peer.destroyed && peer.disconnected) {
+                                peer.reconnect();
+                            }
+                        }, 1000);
                     }
                 });
 
@@ -1513,19 +1519,77 @@
                         showToast('Kode room tidak ditemukan atau partner sedang offline.', 'error');
                     }
                 });
+
+                // Keep-alive signaling server setiap 15 detik agar tidak idle-disconnect
+                setInterval(() => {
+                    if (state.peer && !state.peer.destroyed && state.peer.disconnected) {
+                        state.peer.reconnect();
+                    }
+                }, 15000);
             } catch (e) {
                 console.warn('PeerJS init skipped:', e);
             }
         }
 
         function setupDataChannel(conn) {
+            if (state.dataConn && state.dataConn !== conn && state.dataConn.open) {
+                try { state.dataConn.close(); } catch (e) {}
+            }
             state.dataConn = conn;
+            if (conn.peer) state.lastPartnerCode = conn.peer;
+
+            conn.on('open', () => {
+                try { conn.send({ type: 'HELLO_SYNC', from: state.myRoomCode }); } catch (e) {}
+                startConnectionHeartbeat();
+            });
+
             conn.on('data', (data) => {
-                if (data && data.type === 'START_CAPTURE') {
+                if (!data) return;
+                if (data.type === 'START_CAPTURE') {
                     showToast('Partner memulai hitung mundur foto! 📸', 'info');
                     if (!state.isCapturing) startPhotoSession(true);
+                } else if (data.type === 'PING') {
+                    try { conn.send({ type: 'PONG', hasRemoteVideo: state.partnerSource === 'webrtc' }); } catch (e) {}
+                } else if (data.type === 'PONG') {
+                    // Jika partner melaporkan belum menerima video kita, kirim ulang panggilan media secara otomatis
+                    if (data.hasRemoteVideo === false && state.partnerSource === 'webrtc' && state.lastPartnerCode) {
+                        renegotiateMediaCall();
+                    }
+                } else if (data.type === 'NEED_VIDEO_RETRY' && state.lastPartnerCode) {
+                    renegotiateMediaCall();
+                } else if (data.type === 'PARTNER_LEFT') {
+                    handlePartnerDisconnected();
                 }
             });
+
+            conn.on('close', () => {
+                stopConnectionHeartbeat();
+            });
+        }
+
+        function startConnectionHeartbeat() {
+            stopConnectionHeartbeat();
+            state.heartbeatInterval = setInterval(() => {
+                if (state.dataConn && state.dataConn.open) {
+                    try {
+                        state.dataConn.send({ type: 'PING' });
+                    } catch (e) {}
+                }
+            }, 4000);
+        }
+
+        function stopConnectionHeartbeat() {
+            if (state.heartbeatInterval) {
+                clearInterval(state.heartbeatInterval);
+                state.heartbeatInterval = null;
+            }
+        }
+
+        async function renegotiateMediaCall() {
+            if (!state.peer || state.peer.destroyed || !state.lastPartnerCode) return;
+            const rawStream = (state.localStream && state.localStream.active) ? state.localStream : ((await initCamera()) || createDummyVideoStream());
+            const call = state.peer.call(state.lastPartnerCode, createLowResStreamForWebRTC(rawStream));
+            if (call) handleIncomingCall(call);
         }
 
         function handleIncomingCall(call) {
@@ -1565,7 +1629,7 @@
                 showToast('Partner LDR berhasil masuk ke booth!', 'success');
             });
 
-            // Pantau status ICE connection agar tidak mudah terputus di jaringan seluler
+            // Pantau status ICE connection & track video secara berkala
             const monitorIce = setInterval(() => {
                 if (!call || !call.peerConnection) {
                     clearInterval(monitorIce);
@@ -1576,7 +1640,7 @@
                     clearInterval(monitorIce);
                     handlePartnerDisconnected();
                 }
-            }, 2500);
+            }, 3000);
 
             call.on('close', () => {
                 clearInterval(monitorIce);
@@ -1598,6 +1662,9 @@
                 updatePartnerConnectedUI('Partner terputus', false);
                 const retryBtn = document.getElementById('btnRetryPeer');
                 if (retryBtn && state.lastPartnerCode) retryBtn.classList.remove('hidden');
+                if (state.dataConn && state.dataConn.open) {
+                    try { state.dataConn.send({ type: 'NEED_VIDEO_RETRY' }); } catch (e) {}
+                }
                 showToast('Koneksi video terputus. Klik "Sambung Ulang" untuk menghubungkan lagi.', 'warning');
             }
         }
