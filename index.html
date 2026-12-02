@@ -1288,6 +1288,129 @@
             } else if (bgId === 'sunny_park') {
                 const park = ctx.createLinearGradient(0, 0, 0, H);
                 park.addColorStop(0, '#365314');
+                park.addColorStop(0.55, '#84CC16');
+                park.addColorStop(1, '#4D7C0F');
+                ctx.fillStyle = park;
+                ctx.fillRect(0, 0, W, H);
+            } else if (bgId === 'watercolor_stars') {
+                const grad = ctx.createRadialGradient(W * 0.5, H * 0.45, 30, W * 0.5, H * 0.45, H * 0.7);
+                grad.addColorStop(0, '#93C5FD');
+                grad.addColorStop(0.5, '#DBEAFE');
+                grad.addColorStop(1, '#EFF6FF');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, W, H);
+
+                ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+                ctx.lineWidth = 4;
+                [[90, 140, 48], [380, 310, 62], [130, 520, 54], [340, 120, 32]].forEach(([sx, sy, sr]) => {
+                    drawStarShape(ctx, sx, sy, 5, sr, sr * 0.45);
+                    ctx.stroke();
+                });
+            } else if (bgId === 'pastel_stars') {
+                ctx.fillStyle = '#CDE7F8';
+                ctx.fillRect(0, 0, W, H);
+                ctx.fillStyle = '#FFFFFF';
+                for (let row = 0; row < 12; row++) {
+                    for (let col = 0; col < 7; col++) {
+                        const sx = 35 + col * 68 + (row % 2) * 34;
+                        const sy = 35 + row * 60;
+                        drawStarShape(ctx, sx, sy, 5, 11, 5);
+                        ctx.fill();
+                    }
+                }
+            } else if (bgId === 'blue_denim') {
+                ctx.fillStyle = '#23396D';
+                ctx.fillRect(0, 0, W, H);
+                ctx.fillStyle = 'rgba(255,255,255,0.08)';
+                for (let y = 0; y < H; y += 4) {
+                    for (let x = (y % 8); x < W; x += 8) {
+                        ctx.fillRect(x, y, 3, 2);
+                    }
+                }
+            }
+
+            generatedBgCache[bgId] = c;
+            return c;
+        }
+
+        function processFallbackVirtualBackground(videoEl, targetCanvas, bgId, customBgCanvas, mirror) {
+            if (!videoEl || videoEl.readyState < 2) return;
+            const W = 480, H = 720;
+            if (targetCanvas.width !== W) targetCanvas.width = W;
+            if (targetCanvas.height !== H) targetCanvas.height = H;
+
+            offscreenSegCanvas.width = 160;
+            offscreenSegCanvas.height = 240;
+            drawCoverImage(offscreenSegCtx, videoEl, 0, 0, 160, 240, mirror);
+
+            const frame = offscreenSegCtx.getImageData(0, 0, 160, 240);
+            const d = frame.data;
+
+            // Ambil warna sampel latar dari tepi atas & sudut
+            let bgR = 0, bgG = 0, bgB = 0, samples = 0;
+            for (let x = 0; x < 160; x += 4) {
+                const idx = x * 4;
+                bgR += d[idx]; bgG += d[idx + 1]; bgB += d[idx + 2];
+                samples++;
+            }
+            bgR /= samples; bgG /= samples; bgB /= samples;
+
+            const thresh = state.bgSensitivity * 1.65;
+            for (let y = 0; y < 240; y++) {
+                for (let x = 0; x < 160; x++) {
+                    const idx = (y * 160 + x) * 4;
+                    const dist = Math.hypot(d[idx] - bgR, d[idx + 1] - bgG, d[idx + 2] - bgB);
+                    // Lindungi area tengah wajah & tubuh
+                    const normX = (x - 80) / 52;
+                    const normY = (y - 135) / 98;
+                    const inPersonZone = (normX * normX + normY * normY) < 1.0;
+
+                    if (dist < thresh && !inPersonZone) {
+                        d[idx + 3] = 0;
+                    }
+                }
+            }
+            offscreenSegCtx.putImageData(frame, 0, 0);
+
+            const tCtx = targetCanvas.getContext('2d');
+            const bgSource = bgId === 'custom' ? customBgCanvas : getPresetBackgroundCanvas(bgId);
+            tCtx.clearRect(0, 0, W, H);
+            if (bgSource) tCtx.drawImage(bgSource, 0, 0, W, H);
+            tCtx.drawImage(offscreenSegCanvas, 0, 0, W, H);
+        }
+
+        function startVirtualBgLoop() {
+            if (bgProcessorId) cancelAnimationFrame(bgProcessorId);
+            async function loop() {
+                const localVideo = document.getElementById('localVideo');
+                const localBgCanvas = document.getElementById('localBgCanvas');
+                const remoteVideo = document.getElementById('remoteVideo');
+                const partnerBgCanvas = document.getElementById('partnerBgCanvas');
+
+                if (state.leftBgId !== 'none' && localVideo && localVideo.readyState >= 2) {
+                    if (selfieSegModel && !isSegBusy) {
+                        isSegBusy = true;
+                        currentSegTarget = {
+                            canvas: localBgCanvas,
+                            bgId: state.leftBgId,
+                            customBgCanvas: state.customLeftBgCanvas,
+                            mirror: state.isMirrored
+                        };
+                        selfieSegModel.send({ image: localVideo }).catch(() => { isSegBusy = false; });
+                    } else if (!selfieSegModel) {
+                        processFallbackVirtualBackground(localVideo, localBgCanvas, state.leftBgId, state.customLeftBgCanvas, state.isMirrored);
+                    }
+                }
+
+                if (state.rightBgId !== 'none' && state.partnerSource === 'webrtc' && remoteVideo && remoteVideo.readyState >= 2) {
+                    processFallbackVirtualBackground(remoteVideo, partnerBgCanvas, state.rightBgId, state.customRightBgCanvas, state.isMirrored);
+                }
+
+                bgProcessorId = requestAnimationFrame(loop);
+            }
+            bgProcessorId = requestAnimationFrame(loop);
+        }
+
         // --- KONEKSI LDR (PEERJS + TURN RELAY LINTAS JARINGAN/NEGARA) ---
         const ICE_SERVERS_CONFIG = [
             { urls: 'stun:stun.l.google.com:19302' },
@@ -2058,11 +2181,11 @@
                         <div class="grid grid-cols-2 gap-1.5">
                             <div>
                                 <label class="text-[10px] font-bold text-slate-500">Gate</label>
-                                <input type="text" value="${bp.gate}" oninput="updateTemplateText('boarding_pass', 'gate', this.value)" class="w-full px-2 py-1.5 rounded-xl border border-sky-200 text-xs font-bold">
+                                <input type="text" value="${bp.gate}" oninput="updateTemplateText('boarding_pass', 'gate', this.value)" class="w-full px-2.5 py-1.5 rounded-xl border border-sky-200 text-xs font-bold">
                             </div>
                             <div>
                                 <label class="text-[10px] font-bold text-slate-500">Seat</label>
-                                <input type="text" value="${bp.seat}" oninput="updateTemplateText('boarding_pass', 'seat', this.value)" class="w-full px-2 py-1.5 rounded-xl border border-sky-200 text-xs font-bold">
+                                <input type="text" value="${bp.seat}" oninput="updateTemplateText('boarding_pass', 'seat', this.value)" class="w-full px-2.5 py-1.5 rounded-xl border border-sky-200 text-xs font-bold">
                             </div>
                         </div>
                         <div>
@@ -2892,5 +3015,3 @@
 </body>
 </html>
 ```
-
-All functions in **`index.html`** (`toggleMirror`, `renderFilterButtons`, `renderTemplateGrids`, `renderShotSlotsPreview`, `renderStickerCategories`, `renderStickerItems`, `renderTemplateTextFields`, `renderBackgroundPresets`, `startPhotoSession`, `renderBoothCanvas`, and `downloadHighResPNG`) have been restored in full without any truncation markers.
