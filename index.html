@@ -1,0 +1,3131 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>DuoBooth LDR — Pastel Blue Photobooth Online Solo & Bareng</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PeerJS untuk koneksi kamera P2P nyata -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <!-- MediaPipe Selfie Segmentation untuk deteksi orang (AI Background Removal) -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js" crossorigin="anonymous"></script>
+    <!-- Font Quicksand, Plus Jakarta Sans & Courier Prime -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Plus Jakarta Sans"', '"Quicksand"', 'sans-serif'],
+                        cute: ['"Quicksand"', 'sans-serif'],
+                        mono: ['"Courier Prime"', 'monospace'],
+                    },
+                    colors: {
+                        pastel: {
+                            ice: '#F0F7FF',
+                            baby: '#E0F0FF',
+                            powder: '#DBEAFE',
+                            sky: '#BAE0FF',
+                            cornflower: '#60A5FA',
+                            ocean: '#3B82F6',
+                            periwinkle: '#93C5FD',
+                            navy: '#1E3A8A',
+                            slate: '#1E293B'
+                        }
+                    },
+                    animation: {
+                        'float': 'float 3.2s ease-in-out infinite',
+                        'drift': 'drift 8s ease-in-out infinite',
+                    },
+                    keyframes: {
+                        float: {
+                            '0%, 100%': { transform: 'translateY(0)' },
+                            '50%': { transform: 'translateY(-6px)' },
+                        },
+                        drift: {
+                            '0%, 100%': { transform: 'translateX(0) translateY(0)' },
+                            '50%': { transform: 'translateX(8px) translateY(-4px)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background: linear-gradient(160deg, #F0F7FF 0%, #E0F0FF 52%, #EBF5FF 100%);
+            background-attachment: fixed;
+            color: #1E293B;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Pola Titik & Awan Halus Biru Pastel */
+        .pastel-sky-pattern {
+            background-image:
+                radial-gradient(circle at 12% 18%, rgba(186, 224, 255, 0.45) 0%, transparent 28%),
+                radial-gradient(circle at 88% 12%, rgba(147, 197, 253, 0.4) 0%, transparent 32%),
+                radial-gradient(circle at 80% 85%, rgba(191, 219, 254, 0.5) 0%, transparent 35%),
+                radial-gradient(#BAE0FF 1.2px, transparent 1.2px);
+            background-size: 100% 100%, 100% 100%, 100% 100%, 26px 26px;
+        }
+
+        /* Efek Flash Kamera */
+        @keyframes cameraFlash {
+            0% { opacity: 0.95; }
+            100% { opacity: 0; }
+        }
+        .flash-active {
+            animation: cameraFlash 0.45s ease-out forwards;
+        }
+
+        /* Custom Scrollbar Biru Pastel */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(224, 240, 255, 0.7);
+            border-radius: 99px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #93C5FD;
+            border-radius: 99px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #60A5FA;
+        }
+
+        /* Kanvas Interaktif Editor Stiker */
+        #editorCanvasContainer {
+            touch-action: none;
+        }
+
+        button, label, input[type="color"] {
+            touch-action: manipulation;
+            cursor: pointer;
+        }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(14px);
+            border: 1.5px solid rgba(186, 224, 255, 0.95);
+            box-shadow: 0 8px 24px -6px rgba(59, 130, 246, 0.08);
+        }
+
+        .btn-bounce {
+            transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.15s ease, background-color 0.15s ease;
+        }
+        .btn-bounce:active {
+            transform: scale(0.96);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col pastel-sky-pattern relative">
+
+    <!-- Dekorasi Awan & Gelembung Melayang Latar Belakang -->
+    <div class="fixed inset-0 pointer-events-none overflow-hidden z-0">
+        <div class="absolute top-16 left-6 text-sky-200/70 text-6xl animate-drift select-none">☁️</div>
+        <div class="absolute top-36 right-10 text-blue-200/60 text-5xl animate-float select-none">☁️</div>
+        <div class="absolute bottom-14 left-12 text-sky-200/60 text-5xl animate-float select-none">🫧</div>
+        <div class="absolute bottom-24 right-8 text-blue-200/70 text-6xl animate-drift select-none">☁️</div>
+    </div>
+
+    <!-- Efek Flash Layar Penuh -->
+    <div id="flashOverlay" class="fixed inset-0 bg-white pointer-events-none opacity-0 z-50"></div>
+
+    <!-- Toast Notification (Pengganti alert) -->
+    <div id="toastContainer" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none w-11/12 max-w-md"></div>
+
+    <!-- Header / Navbar -->
+    <header class="sticky top-0 z-40 glass-panel border-b border-sky-200/90 px-4 py-3">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <!-- Logo -->
+            <div class="flex items-center gap-2.5 cursor-pointer" onclick="switchStep('studio')">
+                <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-500 via-sky-400 to-cyan-300 flex items-center justify-center text-white shadow-md shadow-sky-200">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="font-extrabold text-lg sm:text-xl tracking-tight text-slate-800">DuoBooth <span class="text-blue-500">LDR</span></h1>
+                        <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-100 text-blue-700 border border-sky-200">Sky Edition ☁️</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 hidden sm:block">Photobooth Biru Pastel Solo & Bareng 2 Sisi Jarak Jauh</p>
+                </div>
+            </div>
+
+            <!-- Stepper Indikator -->
+            <div class="flex items-center bg-sky-50/95 p-1 rounded-2xl border border-sky-200/80">
+                <button id="navStep1" onclick="switchStep('studio')" class="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-500 text-white shadow-sm transition-all">
+                    <span class="w-5 h-5 rounded-full bg-white/25 flex items-center justify-center text-[11px]">1</span>
+                    <span>Studio Foto</span>
+                </button>
+                <div class="w-4 h-[2px] bg-sky-200 mx-1"></div>
+                <button id="navStep2" onclick="switchStep('decorate')" class="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-blue-600 transition-all">
+                    <span class="w-5 h-5 rounded-full bg-sky-200/80 text-blue-800 flex items-center justify-center text-[11px]">2</span>
+                    <span>Hias & Unduh</span>
+                </button>
+            </div>
+
+            <!-- Tombol Undang Partner LDR Cepat -->
+            <button onclick="openInviteModal()" class="btn-bounce flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-gradient-to-r from-sky-400 to-blue-500 text-white text-xs sm:text-sm font-bold shadow-md shadow-sky-200 hover:brightness-105">
+                <span class="relative flex h-2.5 w-2.5">
+                    <span id="partnerStatusPing" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-100 opacity-75"></span>
+                    <span id="partnerStatusDot" class="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-200"></span>
+                </span>
+                <span id="headerInviteLabel">Undang Partner LDR</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- KONTEN UTAMA -->
+    <main class="relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
+
+        <!-- ========================================================= -->
+        <!-- TAHAP 1: STUDIO KAMERA (SOLO & LDR 2 SISI)               -->
+        <!-- ========================================================= -->
+        <section id="stepStudio" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            
+            <!-- Kolom Kiri (7/12): Layar Kamera Booth & Kontrol Jepret -->
+            <div class="lg:col-span-7 flex flex-col gap-4">
+                
+                <!-- Bar Pemilih Mode Pemotretan -->
+                <div class="glass-panel rounded-3xl p-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+                    <div class="grid grid-cols-2 gap-1.5 flex-1 bg-sky-100/70 p-1 rounded-2xl">
+                        <button id="btnModeSolo" onclick="setBoothMode('solo')" class="py-2 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all text-slate-600 hover:text-blue-800">
+                            <span>🤳</span> Mode Solo (1 Layar)
+                        </button>
+                        <button id="btnModeLDR" onclick="setBoothMode('ldr')" class="py-2 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all bg-white text-blue-600 shadow-sm">
+                            <span>🩵</span> Mode LDR (2 Sisi Bareng)
+                        </button>
+                    </div>
+
+                    <!-- Status Koneksi Partner saat Mode LDR -->
+                    <div id="ldrQuickStatus" class="flex items-center justify-between sm:justify-end gap-2 px-3 py-1.5 rounded-2xl bg-blue-50 border border-sky-200 text-xs">
+                        <span id="ldrBadgeText" class="font-semibold text-blue-800 truncate max-w-[170px]">Partner belum masuk</span>
+                        <button onclick="openInviteModal()" class="underline font-bold text-blue-600 hover:text-blue-800 whitespace-nowrap">Atur / Undang</button>
+                    </div>
+                </div>
+
+                <!-- Layar Utama Kamera Live (Aspect Ratio 4:3) -->
+                <div class="relative w-full aspect-[4/3] bg-slate-900 rounded-3xl overflow-hidden shadow-xl shadow-sky-200/60 border-4 border-white ring-2 ring-sky-200 select-none">
+                    
+                    <!-- Video Sisi Kamu (Kiri pada LDR, Penuh pada Solo) -->
+                    <div id="myCamWrapper" class="absolute inset-y-0 left-0 w-1/2 overflow-hidden bg-slate-800 transition-all duration-300">
+                        <video id="localVideo" autoplay playsinline muted class="w-full h-full object-cover scale-x-[-1]"></video>
+                        <!-- Canvas Virtual Background Sisi Kamu -->
+                        <canvas id="localBgCanvas" class="hidden absolute inset-0 w-full h-full object-cover z-[2]"></canvas>
+                        <!-- Fallback jika kamera diblokir/tidak tersedia -->
+                        <div id="localCamFallback" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-slate-800 text-white p-4 text-center z-[5]">
+                            <span class="text-3xl mb-2">📷</span>
+                            <p class="text-xs font-semibold mb-2">Kamera belum aktif</p>
+                            <button onclick="initCamera()" class="px-3.5 py-1.5 bg-blue-500 hover:bg-blue-600 rounded-xl text-xs font-bold">Aktifkan Kamera</button>
+                        </div>
+                        <div class="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-full bg-slate-900/55 backdrop-blur-md text-white text-[11px] font-semibold flex items-center gap-1.5 border border-white/15 z-[4]">
+                            <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+                            <span id="labelLeftSide">Kamu</span>
+                        </div>
+                    </div>
+
+                    <!-- Garis Pemisah Tengah pada Mode LDR -->
+                    <div id="ldrCenterDivider" class="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[2px] bg-white/85 z-10 pointer-events-none shadow">
+                        <div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-sky-400 border-2 border-white text-white flex items-center justify-center text-xs shadow-md">
+                            ☁️
+                        </div>
+                    </div>
+
+                    <!-- Video / Simulasi / Foto Sisi Partner (Kanan pada LDR) -->
+                    <div id="partnerCamWrapper" class="absolute inset-y-0 right-0 w-1/2 overflow-hidden bg-gradient-to-br from-slate-900 via-blue-950 to-sky-950 transition-all duration-300">
+                        <!-- 1. Stream WebRTC PeerJS Nyata -->
+                        <video id="remoteVideo" autoplay playsinline class="hidden w-full h-full object-cover scale-x-[-1]"></video>
+                        <!-- Canvas Virtual Background Sisi Partner -->
+                        <canvas id="partnerBgCanvas" class="hidden absolute inset-0 w-full h-full object-cover z-[2]"></canvas>
+                        
+                        <!-- 2. Simulasi Partner Interaktif (Canvas animasi lucu) -->
+                        <canvas id="simPartnerCanvas" class="hidden w-full h-full object-cover"></canvas>
+
+                        <!-- 3. Foto Unggahan Partner -->
+                        <img id="uploadedPartnerImg" alt="Foto Partner" class="hidden w-full h-full object-cover" />
+
+                        <!-- 4. Placeholder Belum Ada Partner -->
+                        <div id="partnerEmptyOverlay" class="absolute inset-0 flex flex-col items-center justify-center p-3 sm:p-5 text-center text-white bg-slate-900/65 backdrop-blur-[2px]">
+                            <div class="w-12 h-12 rounded-2xl bg-sky-400/20 border border-sky-300/35 flex items-center justify-center text-2xl mb-2.5 animate-float">
+                                💌
+                            </div>
+                            <p class="text-xs sm:text-sm font-bold mb-1 text-sky-100">Sisi Kanan Kosong</p>
+                            <p class="text-[11px] text-sky-200/90 mb-3 max-w-[200px] leading-relaxed">
+                                Undang pasangan via Kode Room atau coba mode simulasi langsung!
+                            </p>
+                            <div class="flex flex-col gap-1.5 w-full max-w-[190px]">
+                                <button onclick="openInviteModal()" class="btn-bounce w-full py-2 px-3 rounded-xl bg-blue-500 hover:bg-blue-600 text-white text-xs font-bold shadow">
+                                    🔗 Undang Partner
+                                </button>
+                                <button onclick="activatePartnerSimulation('sky_bear')" class="btn-bounce w-full py-1.5 px-3 rounded-xl bg-sky-400/25 hover:bg-sky-400/35 border border-sky-300/40 text-sky-50 text-[11px] font-semibold">
+                                    ✨ Simulasi Partner
+                                </button>
+                                <label class="btn-bounce cursor-pointer w-full py-1.5 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-sky-100 text-[11px] font-medium">
+                                    🖼️ Unggah Foto Dia
+                                    <input type="file" accept="image/*" class="hidden" onchange="handlePartnerImageUpload(event)">
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Badge Label Sisi Kanan -->
+                        <div class="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-full bg-slate-900/55 backdrop-blur-md text-white text-[11px] font-semibold flex items-center gap-1.5 z-10 border border-white/15">
+                            <span id="partnerBadgeDot" class="w-2 h-2 rounded-full bg-amber-300"></span>
+                            <span id="labelRightSide">Partner</span>
+                        </div>
+                    </div>
+
+                    <!-- Overlay Countdown 3..2..1 -->
+                    <div id="countdownOverlay" class="hidden absolute inset-0 bg-slate-900/40 backdrop-blur-[1px] z-30 flex flex-col items-center justify-center">
+                        <span id="countdownSlotText" class="px-3.5 py-1 rounded-full bg-blue-500 text-white text-xs font-bold mb-2 shadow">Pose 1 dari 4</span>
+                        <div id="countdownNumber" class="text-7xl sm:text-8xl font-extrabold text-white drop-shadow-[0_4px_22px_rgba(59,130,246,0.95)] animate-bounce">
+                            3
+                        </div>
+                        <p class="text-sky-100 text-xs sm:text-sm font-semibold mt-2">Siapkan gaya terbaik kalian! ✌️</p>
+                    </div>
+
+                    <!-- Toolbar Melayang Atas pada Layar Kamera -->
+                    <div class="absolute top-3 inset-x-3 flex items-center justify-between z-20 pointer-events-none">
+                        <div class="flex items-center gap-1.5 pointer-events-auto">
+                            <button onclick="toggleMirror()" title="Balik Arah Kamera (Mirror)" class="px-2.5 py-1.5 rounded-xl bg-slate-900/50 hover:bg-slate-900/70 backdrop-blur-md text-white text-xs font-semibold flex items-center gap-1 border border-white/15">
+                                <span>🔄</span> <span class="hidden sm:inline">Mirror</span>
+                            </button>
+                            <button id="btnSwitchSimAvatar" onclick="cycleSimAvatar()" class="hidden px-2.5 py-1.5 rounded-xl bg-blue-500/85 hover:bg-blue-600 backdrop-blur-md text-white text-xs font-semibold items-center gap-1 border border-white/25">
+                                <span>🧸</span> Ganti Karakter Simulasi
+                            </button>
+                        </div>
+
+                        <div class="px-3 py-1 rounded-full bg-slate-900/50 backdrop-blur-md text-white text-xs font-bold border border-white/15">
+                            <span id="capturedCounterBadge">0 / 4 Foto</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Pilihan Filter Kamera Live -->
+                <div class="glass-panel rounded-3xl p-3.5">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                            <span>✨</span> Filter Kamera Live
+                        </span>
+                        <span id="activeFilterName" class="text-[11px] font-bold text-blue-700 bg-sky-100 px-2.5 py-0.5 rounded-full">Normal</span>
+                    </div>
+                    <div class="grid grid-cols-3 sm:grid-cols-7 gap-2" id="filterButtonsContainer">
+                        <!-- Diisi otomatis via JS -->
+                    </div>
+                </div>
+
+                <!-- Background Editor (Virtual Background kedua sisi + Upload Sendiri) -->
+                <div class="glass-panel rounded-3xl p-3.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                        <span class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                            <span>🏞️</span> Background Editor (Ganti Latar)
+                        </span>
+                        <div class="flex items-center bg-sky-100/80 p-0.5 rounded-xl border border-sky-200/80 text-[11px] font-bold">
+                            <button id="bgTargetBoth" onclick="setBgTargetSide('both')" class="px-2.5 py-1 rounded-lg bg-blue-500 text-white shadow-sm transition-all">Kedua Sisi</button>
+                            <button id="bgTargetLeft" onclick="setBgTargetSide('left')" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-blue-800 transition-all">Sisi Kamu</button>
+                            <button id="bgTargetRight" onclick="setBgTargetSide('right')" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-blue-800 transition-all">Sisi Partner</button>
+                        </div>
+                    </div>
+
+                    <div id="bgPresetsGrid" class="grid grid-cols-4 sm:grid-cols-9 gap-2 mb-2.5">
+                        <!-- Diisi otomatis via JS -->
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-sky-100">
+                        <label class="btn-bounce cursor-pointer px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-sky-200 text-blue-800 text-[11px] font-bold flex items-center gap-1.5">
+                            <span>📤</span> Upload Background Sendiri
+                            <input type="file" accept="image/*" class="hidden" onchange="handleCustomBgUpload(event)">
+                        </label>
+                        <div class="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
+                            <span>Sensitivitas Potong Latar:</span>
+                            <input type="range" id="bgSensitivitySlider" min="25" max="115" value="62" oninput="updateBgSensitivity(this.value)" class="w-20 sm:w-24 accent-blue-500 cursor-pointer">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tombol Aksi Utama Pemotretan -->
+                <div class="flex flex-wrap items-center gap-3">
+                    <button id="btnStartCapture" onclick="startPhotoSession()" class="btn-bounce flex-1 min-w-[200px] py-3.5 px-6 rounded-2xl bg-gradient-to-r from-blue-500 via-sky-500 to-cyan-500 text-white font-extrabold text-sm sm:text-base shadow-lg shadow-sky-300/70 hover:brightness-105 flex items-center justify-center gap-2.5">
+                        <span class="text-xl">📸</span>
+                        <span id="btnStartCaptureText">Mulai Foto (Countdown 3..2..1)</span>
+                    </button>
+
+                    <button id="btnResetAllPhotos" onclick="resetAllShots()" class="btn-bounce py-3.5 px-4 rounded-2xl bg-blue-100/90 hover:bg-blue-200/80 border border-sky-200 text-blue-900 font-bold text-xs sm:text-sm flex items-center gap-1.5">
+                        <span>🗑️</span> Reset
+                    </button>
+
+                    <button id="btnGoToDecorate" onclick="switchStep('decorate')" class="hidden btn-bounce py-3.5 px-5 rounded-2xl bg-blue-900 hover:bg-blue-950 text-white font-extrabold text-xs sm:text-sm shadow-md flex items-center gap-2">
+                        <span>Lanjut Hias Stiker</span>
+                        <span>→</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Kolom Kanan (5/12): Pengaturan Layout, Template & Slot Hasil Jepretan -->
+            <div class="lg:col-span-5 flex flex-col gap-4">
+                
+                <!-- Pilihan Jumlah Foto / Layout -->
+                <div class="glass-panel rounded-3xl p-4">
+                    <h2 class="text-sm font-extrabold text-slate-800 mb-3 flex items-center gap-2">
+                        <span class="w-6 h-6 rounded-lg bg-sky-100 text-blue-600 flex items-center justify-center text-xs">🎞️</span>
+                        Pilih Layout Photo Strip
+                    </h2>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button onclick="setLayout('strip3')" id="layout-strip3" class="layout-btn p-2.5 rounded-2xl border-2 border-sky-100 bg-white text-center transition-all hover:border-sky-300">
+                            <div class="w-6 h-10 mx-auto mb-1.5 border border-sky-300 rounded flex flex-col gap-0.5 p-0.5 bg-sky-50">
+                                <div class="flex-1 bg-sky-300 rounded-[1px]"></div>
+                                <div class="flex-1 bg-sky-300 rounded-[1px]"></div>
+                                <div class="flex-1 bg-sky-300 rounded-[1px]"></div>
+                            </div>
+                            <p class="text-xs font-bold text-slate-800">3 Pose</p>
+                            <p class="text-[10px] text-slate-500">Strip Klasik</p>
+                        </button>
+
+                        <button onclick="setLayout('strip4')" id="layout-strip4" class="layout-btn p-2.5 rounded-2xl border-2 border-blue-500 bg-sky-50/80 text-center transition-all">
+                            <div class="w-6 h-10 mx-auto mb-1.5 border border-blue-500 rounded flex flex-col gap-0.5 p-0.5 bg-white">
+                                <div class="flex-1 bg-blue-400 rounded-[1px]"></div>
+                                <div class="flex-1 bg-blue-400 rounded-[1px]"></div>
+                                <div class="flex-1 bg-blue-400 rounded-[1px]"></div>
+                                <div class="flex-1 bg-blue-400 rounded-[1px]"></div>
+                            </div>
+                            <p class="text-xs font-bold text-blue-800">4 Pose</p>
+                            <p class="text-[10px] text-blue-600">Strip Panjang</p>
+                        </button>
+
+                        <button onclick="setLayout('grid4')" id="layout-grid4" class="layout-btn p-2.5 rounded-2xl border-2 border-sky-100 bg-white text-center transition-all hover:border-sky-300">
+                            <div class="w-9 h-10 mx-auto mb-1.5 border border-sky-300 rounded grid grid-cols-2 gap-0.5 p-0.5 bg-sky-50">
+                                <div class="bg-sky-300 rounded-[1px]"></div>
+                                <div class="bg-sky-300 rounded-[1px]"></div>
+                                <div class="bg-sky-300 rounded-[1px]"></div>
+                                <div class="bg-sky-300 rounded-[1px]"></div>
+                            </div>
+                            <p class="text-xs font-bold text-slate-800">Grid 2×2</p>
+                            <p class="text-[10px] text-slate-500">4 Pose Wide</p>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Pilihan Template Bingkai (Frame) -->
+                <div class="glass-panel rounded-3xl p-4">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-sm font-extrabold text-slate-800 flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center text-xs">🎨</span>
+                            Template Bingkai Biru Pastel
+                        </h2>
+                        <div class="flex items-center gap-1.5">
+                            <label for="customFrameColor" class="text-[11px] font-semibold text-slate-500 cursor-pointer">Custom:</label>
+                            <input type="color" id="customFrameColor" value="#DBEAFE" onchange="selectCustomFrameColor(this.value)" class="w-6 h-6 rounded-lg cursor-pointer border border-sky-300 bg-transparent">
+                        </div>
+                    </div>
+                    <div id="templateGridStudio" class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        <!-- Diisi otomatis via JS -->
+                    </div>
+                </div>
+
+                <!-- Preview Slot Hasil Jepretan + Tombol Retake Per Slot -->
+                <div class="glass-panel rounded-3xl p-4">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-sm font-extrabold text-slate-800 flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-lg bg-cyan-100 text-cyan-700 flex items-center justify-center text-xs">🖼️</span>
+                            Hasil Jepretan (Klik Retake jika ulang)
+                        </h2>
+                    </div>
+                    <div id="shotSlotsPreview" class="grid grid-cols-2 gap-2.5">
+                        <!-- Slot foto dirender dinamis -->
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+
+        <!-- ========================================================= -->
+        <!-- TAHAP 2: EDITOR STIKER, TEKS, TEMPLATE & DOWNLOAD PNG     -->
+        <!-- ========================================================= -->
+        <section id="stepDecorate" class="hidden grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            
+            <!-- Kolom Kiri (6/12): Preview Kanvas Photobooth Interaktif -->
+            <div class="lg:col-span-6 flex flex-col items-center">
+                <div class="glass-panel rounded-3xl p-4 sm:p-6 w-full flex flex-col items-center">
+                    <div class="w-full flex items-center justify-between mb-3">
+                        <button onclick="switchStep('studio')" class="text-xs font-bold text-blue-900 hover:text-blue-600 flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-100/80 border border-sky-200">
+                            ← Kembali Foto
+                        </button>
+                        <span class="text-xs font-semibold text-slate-500">Geser & tarik sudut stiker untuk atur</span>
+                    </div>
+
+                    <!-- Kontainer Kanvas Interaktif -->
+                    <div id="editorCanvasContainer" class="relative flex items-center justify-center w-full max-w-[380px] bg-sky-50/90 p-3 rounded-2xl border border-sky-200 shadow-inner">
+                        <canvas id="boothCanvas" class="max-w-full h-auto rounded-lg shadow-xl cursor-grab active:cursor-grabbing"></canvas>
+                    </div>
+
+                    <!-- Kontrol Cepat Stiker Terpilih -->
+                    <div id="selectedStickerControls" class="hidden mt-4 w-full max-w-[380px] bg-sky-50 border border-sky-200 rounded-2xl p-2.5 flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold text-blue-800 pl-1">Stiker Aktif:</span>
+                        <div class="flex items-center gap-1.5">
+                            <button onclick="modifySelectedSticker('scale', -0.15)" class="px-2.5 py-1 rounded-lg bg-white border border-sky-200 text-xs font-bold text-slate-700 hover:bg-sky-100" title="Perkecil">➖ Kecil</button>
+                            <button onclick="modifySelectedSticker('scale', 0.15)" class="px-2.5 py-1 rounded-lg bg-white border border-sky-200 text-xs font-bold text-slate-700 hover:bg-sky-100" title="Perbesar">➕ Besar</button>
+                            <button onclick="modifySelectedSticker('rotate', -15)" class="px-2.5 py-1 rounded-lg bg-white border border-sky-200 text-xs font-bold text-slate-700 hover:bg-sky-100" title="Putar Kiri">↺</button>
+                            <button onclick="modifySelectedSticker('rotate', 15)" class="px-2.5 py-1 rounded-lg bg-white border border-sky-200 text-xs font-bold text-slate-700 hover:bg-sky-100" title="Putar Kanan">↻</button>
+                            <button onclick="deleteSelectedSticker()" class="px-2.5 py-1 rounded-lg bg-rose-500 text-white text-xs font-bold hover:bg-rose-600" title="Hapus Stiker">🗑️</button>
+                        </div>
+                    </div>
+
+                    <!-- Tombol Simpan / Download Resolusi Tinggi -->
+                    <div class="mt-5 w-full max-w-[380px] flex flex-col sm:flex-row gap-2.5">
+                        <button onclick="downloadHighResPNG()" class="btn-bounce flex-1 py-3.5 px-5 rounded-2xl bg-gradient-to-r from-blue-500 via-sky-500 to-indigo-500 text-white font-extrabold text-sm shadow-lg shadow-sky-300/70 hover:brightness-105 flex items-center justify-center gap-2">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                            </svg>
+                            <span>Unduh Hasil (PNG HD)</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kolom Kanan (6/12): Panel Kustomisasi Bingkai, Teks & Koleksi Stiker -->
+            <div class="lg:col-span-6 flex flex-col gap-4">
+                
+                <!-- 1. Ganti Template & Warna Bingkai -->
+                <div class="glass-panel rounded-3xl p-4">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-sm font-extrabold text-slate-800">🎨 Ganti Template Bingkai</h3>
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-[11px] font-semibold text-slate-500">Warna Custom:</span>
+                            <input type="color" id="customFrameColorEditor" value="#DBEAFE" onchange="selectCustomFrameColor(this.value)" class="w-6 h-6 rounded cursor-pointer border border-sky-300">
+                        </div>
+                    </div>
+                    <div id="templateGridEditor" class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        <!-- Diisi via JS -->
+                    </div>
+                </div>
+
+                <!-- 2. Edit Teks Template (Dinamis sesuai template aktif) -->
+                <div class="glass-panel rounded-3xl p-4">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-sm font-extrabold text-slate-800 flex items-center gap-1.5">
+                            <span>✍️</span> Edit Teks Template
+                        </h3>
+                        <button onclick="resetTemplateTexts()" class="btn-bounce px-2.5 py-1 rounded-xl bg-sky-100 hover:bg-sky-200 text-blue-800 text-[11px] font-bold border border-sky-200 flex items-center gap-1">
+                            <span>↺</span> Reset Teks
+                        </button>
+                    </div>
+                    <div id="templateTextEditorFields" class="flex flex-col gap-2.5">
+                        <!-- Form input teks dinamis diisi via JS -->
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mt-3 pt-2.5 border-t border-sky-100">
+                        <label id="autoDateWrapper" class="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">
+                            <input type="checkbox" id="toggleShowDate" checked onchange="updateStripMetadata()" class="w-4 h-4 accent-blue-500 rounded">
+                            <span>Sertakan Tanggal Otomatis (jika Sub-judul kosong)</span>
+                        </label>
+                        <button onclick="addCustomTextSticker()" class="btn-bounce px-3 py-1.5 rounded-xl bg-blue-100 hover:bg-blue-200 text-blue-900 text-xs font-bold border border-sky-200">
+                            + Tambah Stiker Teks Bebas
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3. Koleksi Stiker & Atribut Lucu -->
+                <div class="glass-panel rounded-3xl p-4">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-sm font-extrabold text-slate-800">🧸 Stiker & Atribut Lucu (Klik untuk tempel)</h3>
+                        <button onclick="clearAllStickers()" class="text-[11px] font-bold text-rose-500 hover:underline">Hapus Semua Stiker</button>
+                    </div>
+
+                    <!-- Tab Kategori Stiker -->
+                    <div id="stickerCategoryTabs" class="flex gap-1.5 overflow-x-auto pb-2 mb-3">
+                        <!-- Diisi via JS -->
+                    </div>
+
+                    <!-- Grid Pilihan Stiker -->
+                    <div id="stickerItemsGrid" class="grid grid-cols-4 sm:grid-cols-6 gap-2 max-h-[230px] overflow-y-auto pr-1">
+                        <!-- Diisi via JS -->
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ========================================================= -->
+    <!-- MODAL UNDANG PARTNER / KONEKSI ROOM LDR                   -->
+    <!-- ========================================================= -->
+    <div id="inviteModal" class="hidden fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border-2 border-sky-200 relative">
+            <button onclick="closeInviteModal()" class="absolute top-4 right-4 w-8 h-8 rounded-full bg-sky-50 hover:bg-sky-100 text-slate-600 font-bold flex items-center justify-center">✕</button>
+            
+            <div class="flex items-center gap-2.5 mb-3">
+                <div class="w-10 h-10 rounded-2xl bg-sky-100 text-blue-600 flex items-center justify-center text-xl">🩵</div>
+                <div>
+                    <h3 class="text-base font-extrabold text-slate-900">Mode LDR — Photobooth 2 Sisi</h3>
+                    <p class="text-xs text-slate-500">Sambungkan kamera pasangan secara langsung</p>
+                </div>
+            </div>
+
+            <!-- Kartu 1: Kode Room Kamu -->
+            <div class="bg-sky-50/90 border border-sky-200 rounded-2xl p-3.5 mb-4">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-blue-700 mb-1">1. Bagikan Kode Room Kamu ke Dia</p>
+                <div class="flex items-center gap-2">
+                    <input type="text" id="myRoomCodeInput" readonly value="Membuat kode..." class="flex-1 bg-white border border-sky-200 rounded-xl px-3 py-2 font-mono text-sm font-bold text-slate-800 select-all">
+                    <button onclick="copyRoomCode()" class="btn-bounce px-3.5 py-2 rounded-xl bg-blue-500 hover:bg-blue-600 text-white text-xs font-bold whitespace-nowrap">
+                        Salin Kode
+                    </button>
+                </div>
+                <button onclick="copyInviteLink()" class="mt-2 w-full py-1.5 rounded-xl bg-white hover:bg-sky-100 border border-sky-200 text-blue-800 text-xs font-bold flex items-center justify-center gap-1.5">
+                    <span>🔗</span> Salin Link Undangan Langsung
+                </button>
+            </div>
+
+            <!-- Kartu 2: Gabung ke Room Partner -->
+            <div class="bg-blue-50/80 border border-blue-200 rounded-2xl p-3.5 mb-4">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-blue-800 mb-1">2. Atau Masukkan Kode Room Partner</p>
+                <div class="flex items-center gap-2">
+                    <input type="text" id="joinRoomCodeInput" placeholder="Contoh: DUO-8492" class="flex-1 bg-white border border-blue-200 rounded-xl px-3 py-2 font-mono text-sm font-bold uppercase text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400">
+                    <button onclick="joinPartnerRoom()" class="btn-bounce px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold whitespace-nowrap">
+                        Gabung
+                    </button>
+                </div>
+            </div>
+
+            <!-- Kartu 3: Simulasi Partner Instan -->
+            <div class="bg-cyan-50/90 border border-cyan-200 rounded-2xl p-3.5">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-cyan-800 mb-1">3. Coba Langsung Tanpa Menunggu?</p>
+                <p class="text-xs text-slate-600 mb-2.5">Aktifkan partner virtual animasi atau unggah foto pasanganmu untuk langsung mencoba foto 2 sisi!</p>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="activatePartnerSimulation('sky_bear'); closeInviteModal();" class="btn-bounce py-2 px-3 rounded-xl bg-sky-300 hover:bg-sky-400 text-slate-900 text-xs font-extrabold">
+                        🧸 Simulasi Partner
+                    </button>
+                    <label class="btn-bounce cursor-pointer py-2 px-3 rounded-xl bg-white border border-sky-300 hover:bg-sky-100 text-blue-900 text-xs font-bold text-center">
+                        🖼️ Unggah Foto Dia
+                        <input type="file" accept="image/*" class="hidden" onchange="handlePartnerImageUpload(event); closeInviteModal();">
+                    </label>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Input Teks Custom Stiker -->
+    <div id="customTextModal" class="hidden fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-sky-200">
+            <h3 class="text-base font-extrabold text-slate-900 mb-2">Tambah Stiker Teks Lucu</h3>
+            <input type="text" id="newTextStickerInput" placeholder="Ketik teks (misal: Miss You!)" maxlength="24" class="w-full px-3.5 py-2.5 rounded-xl border border-sky-200 text-sm font-bold mb-3 focus:outline-none focus:ring-2 focus:ring-blue-400">
+            <div class="flex items-center justify-between mb-4">
+                <span class="text-xs font-bold text-slate-600">Warna Teks:</span>
+                <div class="flex gap-2">
+                    <button onclick="setTextStickerColor('#3B82F6')" class="w-6 h-6 rounded-full bg-blue-500 ring-2 ring-offset-1 ring-sky-300"></button>
+                    <button onclick="setTextStickerColor('#1E3A8A')" class="w-6 h-6 rounded-full bg-blue-900"></button>
+                    <button onclick="setTextStickerColor('#0284C7')" class="w-6 h-6 rounded-full bg-sky-600"></button>
+                    <button onclick="setTextStickerColor('#6366F1')" class="w-6 h-6 rounded-full bg-indigo-500"></button>
+                    <button onclick="setTextStickerColor('#EC4899')" class="w-6 h-6 rounded-full bg-pink-500"></button>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2">
+                <button onclick="closeCustomTextModal()" class="px-4 py-2 rounded-xl bg-sky-50 text-slate-700 text-xs font-bold">Batal</button>
+                <button onclick="confirmAddTextSticker()" class="px-4 py-2 rounded-xl bg-blue-500 text-white text-xs font-bold">Tempel Teks</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- SCRIPT LOGIKA UTAMA DUOBOOTH LDR (PASTEL BLUE EDITION)    -->
+    <!-- ========================================================= -->
+    <script>
+        // --- KONFIGURASI & STATE GLOBAL ---
+        const state = {
+            step: 'studio',             // 'studio' | 'decorate'
+            mode: 'ldr',                // 'solo' | 'ldr'
+            layout: 'strip4',           // 'strip3' | 'strip4' | 'grid4'
+            templateId: 'pastel_sky_blue',
+            customColor: '#DBEAFE',
+            filterId: 'normal',
+            isMirrored: true,
+            isCapturing: false,
+            photos: [null, null, null, null],
+            showDate: true,
+
+            // Koneksi LDR
+            peer: null,
+            myRoomCode: '',
+            activeCall: null,
+            localStream: null,
+            remoteStream: null,
+            partnerSource: 'none',      // 'none' | 'webrtc' | 'simulation' | 'image'
+            simCharacter: 'sky_bear',
+            partnerImageObj: null,
+
+            // Virtual Background Kedua Sisi
+            bgTargetSide: 'both',       // 'both' | 'left' | 'right'
+            leftBgId: 'none',
+            rightBgId: 'none',
+            customLeftBgCanvas: null,
+            customRightBgCanvas: null,
+            bgSensitivity: 62,
+
+            // Teks Template yang Bisa Diedit
+            templateTexts: {
+                standard: {
+                    header: 'DUOBOOTH LDR • OUR STORY',
+                    subtitle: '24 DEC 2026 • LDR EDITION',
+                    footer: 'Made with 💙 • DuoBooth LDR'
+                },
+                boarding_pass: {
+                    topLeft: 'HAPPY ★ BIRTHDAY',
+                    route: 'INDONESIA ✈ EGYPT',
+                    originCode: 'IDN',
+                    destCode: 'EGP',
+                    name: 'PHOTO BOOTH',
+                    flight: 'LRN001',
+                    gate: '01',
+                    seat: '01L',
+                    departure: '24 DEC'
+                },
+                filmstrip: {
+                    topLeft: 'ROLL No. 07',
+                    topRight: 'ISO 400',
+                    bottomTitle: 'Still Frames',
+                    bottomSub: 'SCENE 01 - TAKE 04 - KEEP LOVING'
+                }
+            },
+
+            // Stiker di Atas Kanvas Editor
+            stickers: [],
+            selectedStickerId: null,
+            activeStickerCategory: 'pastel_blue',
+            tempTextColor: '#3B82F6'
+        };
+
+        let loadedPhotoImages = [null, null, null, null];
+        let simAnimationId = null;
+        let bgProcessorId = null;
+        const offscreenSegCanvas = document.createElement('canvas');
+        const offscreenSegCtx = offscreenSegCanvas.getContext('2d', { willReadFrequently: true });
+        const personLayerCanvas = document.createElement('canvas');
+        const personLayerCtx = personLayerCanvas.getContext('2d');
+        const generatedBgCache = {};
+
+        // AI Person Segmentation (MediaPipe) + Fallback
+        let selfieSegModel = null;
+        let isSegBusy = false;
+        let currentSegTarget = null; // { canvas, bgId, customBgCanvas, mirror }
+
+        function initSelfieSegmentation() {
+            if (typeof SelfieSegmentation === 'undefined') return;
+            try {
+                const seg = new SelfieSegmentation({
+                    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`
+                });
+                seg.setOptions({
+                    modelSelection: 1,
+                    selfieMode: false
+                });
+                seg.onResults((results) => {
+                    isSegBusy = false;
+                    if (!currentSegTarget || !results.segmentationMask || !results.image) return;
+                    const { canvas, bgId, customBgCanvas, mirror } = currentSegTarget;
+                    const W = 480, H = 720;
+                    if (canvas.width !== W) canvas.width = W;
+                    if (canvas.height !== H) canvas.height = H;
+
+                    const tCtx = canvas.getContext('2d');
+                    const bgSource = bgId === 'custom' ? customBgCanvas : getPresetBackgroundCanvas(bgId);
+
+                    // 1. Gambar Background
+                    tCtx.save();
+                    tCtx.clearRect(0, 0, W, H);
+                    if (bgSource) {
+                        tCtx.drawImage(bgSource, 0, 0, W, H);
+                    } else {
+                        tCtx.fillStyle = '#DBEAFE';
+                        tCtx.fillRect(0, 0, W, H);
+                    }
+                    tCtx.restore();
+
+                    // 2. Potong objek orang menggunakan mask AI pada layer terpisah
+                    personLayerCanvas.width = W;
+                    personLayerCanvas.height = H;
+                    personLayerCtx.save();
+                    personLayerCtx.globalCompositeOperation = 'source-over';
+                    personLayerCtx.clearRect(0, 0, W, H);
+                    drawCoverImage(personLayerCtx, results.segmentationMask, 0, 0, W, H, mirror);
+                    personLayerCtx.globalCompositeOperation = 'source-in';
+                    drawCoverImage(personLayerCtx, results.image, 0, 0, W, H, mirror);
+                    personLayerCtx.restore();
+
+                    // 3. Gabungkan orang di atas background
+                    tCtx.drawImage(personLayerCanvas, 0, 0, W, H);
+                });
+                selfieSegModel = seg;
+            } catch (e) {
+                console.warn('MediaPipe SelfieSegmentation tidak tersedia, memakai mode fallback:', e);
+            }
+        }
+
+        // --- PRESET VIRTUAL BACKGROUND ---
+        const VIRTUAL_BACKGROUNDS = [
+            { id: 'none', name: 'Asli', preview: 'linear-gradient(135deg, #F1F5F9, #E2E8F0)', icon: '🚫' },
+            { id: 'sunset_beach', name: 'Sunset Pantai', preview: 'linear-gradient(180deg, #CBD5E1 0%, #FDBA74 52%, #4D7C0F 55%)', icon: '🌅' },
+            { id: 'pink_cafe', name: 'Cafe Paris', preview: 'linear-gradient(180deg, #FCE7F3 0%, #FBCFE8 65%, #94A3B8 66%)', icon: '🏛️' },
+            { id: 'anime_street', name: 'Jalan Kota', preview: 'linear-gradient(180deg, #BAE6FD 0%, #86EFAC 45%, #CBD5E1 65%)', icon: '🏙️' },
+            { id: 'sunny_park', name: 'Taman Pohon', preview: 'linear-gradient(180deg, #65A30D 0%, #A3E635 55%, #4D7C0F 100%)', icon: '🌳' },
+            { id: 'watercolor_stars', name: 'Bintang Cat Air', preview: 'radial-gradient(circle, #93C5FD, #EFF6FF)', icon: '🌠' },
+            { id: 'pastel_stars', name: 'Bintang Biru', preview: 'linear-gradient(135deg, #CDE7F8, #BAE0FF)', icon: '⭐' },
+            { id: 'blue_denim', name: 'Denim Biru', preview: 'linear-gradient(135deg, #1E3A8A, #3B5998)', icon: '👖' }
+        ];
+
+        // --- DATA FILTER KAMERA ---
+        const FILTERS = [
+            { id: 'normal', name: 'Normal', css: 'none', icon: '✨' },
+            { id: 'pastel_glow', name: 'Pastel Glow', css: 'brightness(107%) contrast(94%) saturate(112%) hue-rotate(-4deg)', icon: '☁️' },
+            { id: 'soft_blue', name: 'Cool Sky', css: 'brightness(104%) contrast(96%) saturate(108%) sepia(8%) hue-rotate(175deg)', icon: '🩵' },
+            { id: 'vintage', name: 'Vintage', css: 'sepia(28%) contrast(104%) brightness(98%) saturate(90%)', icon: '🎞️' },
+            { id: 'rosy', name: 'Soft Peach', css: 'brightness(106%) saturate(118%) sepia(14%) hue-rotate(-10deg)', icon: '🍑' },
+            { id: 'vivid', name: 'Vivid Pop', css: 'contrast(114%) saturate(132%) brightness(103%)', icon: '🌈' },
+            { id: 'monochrome', name: 'Monochrome', css: 'grayscale(100%) contrast(130%) brightness(105%)', icon: '🖤' }
+        ];
+
+        // --- DATA TEMPLATE BINGKAI ---
+        const TEMPLATES = [
+            {
+                id: 'pastel_sky_blue',
+                name: 'Pastel Sky Blue',
+                bg: '#DBEAFE',
+                border: '#93C5FD',
+                text: '#1E3A8A',
+                subText: '#3B82F6',
+                accent: '#60A5FA',
+                previewBg: 'linear-gradient(135deg, #DBEAFE, #EFF6FF)',
+                badge: '☁️'
+            },
+            {
+                id: 'baby_blue_cloud',
+                name: 'Baby Blue Cloud',
+                bg: '#E0F2FE',
+                border: '#7DD3FC',
+                text: '#0369A1',
+                subText: '#0284C7',
+                accent: '#38BDF8',
+                previewBg: 'linear-gradient(135deg, #E0F2FE, #BAE6FD)',
+                badge: '🫧'
+            },
+            {
+                id: 'classic_white',
+                name: 'Classic White',
+                bg: '#FFFFFF',
+                border: '#E2E8F0',
+                text: '#1E293B',
+                subText: '#64748B',
+                accent: '#94A3B8',
+                previewBg: '#FFFFFF',
+                badge: '🤍'
+            },
+            {
+                id: 'boarding_pass',
+                name: 'IDN ✈ EGP Ticket',
+                bg: '#F8FAFC',
+                border: '#0B3B7A',
+                text: '#0B3B7A',
+                subText: '#3B82F6',
+                accent: '#0B3B7A',
+                previewBg: 'linear-gradient(180deg, #0B3B7A 35%, #F8FAFC 35%)',
+                badge: '✈️'
+            },
+            {
+                id: 'filmstrip',
+                name: 'Still Frames Film',
+                bg: '#141210',
+                border: '#262320',
+                text: '#F5EFE6',
+                subText: '#D6C7B2',
+                accent: '#F5EFE6',
+                previewBg: 'linear-gradient(135deg, #141210, #292524)',
+                badge: '🎞️'
+            },
+            {
+                id: 'coquette_blue',
+                name: 'Blue Ribbon',
+                bg: '#EFF6FF',
+                border: '#60A5FA',
+                text: '#1D4ED8',
+                subText: '#3B82F6',
+                accent: '#93C5FD',
+                previewBg: 'linear-gradient(135deg, #EFF6FF, #DBEAFE)',
+                badge: '🎀'
+            },
+            {
+                id: 'midnight_ocean',
+                name: 'Midnight Ocean',
+                bg: '#0F172A',
+                border: '#38BDF8',
+                text: '#F0F9FF',
+                subText: '#7DD3FC',
+                accent: '#38BDF8',
+                previewBg: 'linear-gradient(135deg, #0F172A, #1E3A8A)',
+                badge: '🌙'
+            }
+        ];
+
+        // --- DATA KATEGORI & ITEM STIKER ---
+        const STICKER_CATEGORIES = [
+            { id: 'cute_ears', name: '🐰 Atribut Lucu' },
+            { id: 'pastel_blue', name: '☁️ Biru Pastel' },
+            { id: 'love_ldr', name: '🩵 LDR & Cinta' },
+            { id: 'sparkles', name: '✨ Sparkle & Y2K' }
+        ];
+
+        const CUSTOM_PROPS = [
+            { id: 'prop_blue_beanie', label: 'Topi Kucing Biru' },
+            { id: 'prop_blue_dino', label: 'Dino Biru & Cakar' },
+            { id: 'prop_pink_cat', label: 'Telinga Kucing Pink' },
+            { id: 'prop_green_frog', label: 'Bando Kodok' },
+            { id: 'prop_brown_bear', label: 'Bando Beruang Fluffy' },
+            { id: 'prop_pink_bunny', label: 'Bando Kelinci Pink' }
+        ];
+
+        const STICKER_ITEMS = {
+            pastel_blue: ['☁️', '🫧', '🩵', '🦋', '🐬', '🐳', '❄️', '💎', '🧢', '🫐', '🧊', '🌊', '🪁', '🎐', '🪩', '💠', '🌀', '🪻'],
+            cute_ears: ['prop:prop_blue_beanie', 'prop:prop_blue_dino', 'prop:prop_pink_cat', 'prop:prop_green_frog', 'prop:prop_brown_bear', 'prop:prop_pink_bunny', '🐰', '🐻', '🐱', '🎀', '👑', '🎧', '🕶️', '👓', '🎩', '🌸', '🧸', '🐼'],
+            love_ldr: ['💌', '✈️', '📍', '🫶', '❤️‍🩹', '💕', '💖', '💞', '🥰', '😘', '💍', '🔒', '🗝️', '📱', '🌍', '🌙', '⭐', '🎂'],
+            sparkles: ['✨', '💫', '🌟', '⚡', '🔥', '💥', '🌈', '🎵', '🎶', '📸', '🎞️', '🎉', '🎊', '🦋', '🪄', '🪐', '☄️', '🤍']
+        };
+
+        // --- INISIALISASI HALAMAN ---
+        window.addEventListener('DOMContentLoaded', () => {
+            try {
+                state.activeStickerCategory = 'cute_ears';
+                renderFilterButtons();
+                renderTemplateGrids();
+                renderShotSlotsPreview();
+                renderStickerCategories();
+                renderStickerItems();
+                renderTemplateTextFields();
+                renderBackgroundPresets();
+                setBoothMode('ldr');
+                initSelfieSegmentation();
+                initCamera();
+                initPeerConnection();
+                checkUrlInviteParam();
+                setupCanvasInteractions();
+                startVirtualBgLoop();
+            } catch (err) {
+                console.error('Init error:', err);
+            }
+        });
+
+        // --- NOTIFIKASI TOAST (PENGGANTI ALERT) ---
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            if (!container) return;
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-blue-600 text-white border-blue-400',
+                success: 'bg-emerald-600 text-white border-emerald-400',
+                warning: 'bg-amber-500 text-white border-amber-300',
+                error: 'bg-rose-600 text-white border-rose-400'
+            };
+            toast.className = `${colors[type] || colors.info} px-4 py-2.5 rounded-2xl shadow-lg border text-xs sm:text-sm font-bold text-center transition-all duration-300 transform translate-y-0 opacity-100`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // --- NAVIGASI STEP 1 (STUDIO) & STEP 2 (DECORATE) ---
+        function switchStep(stepName) {
+            state.step = stepName;
+            const stepStudio = document.getElementById('stepStudio');
+            const stepDecorate = document.getElementById('stepDecorate');
+            const nav1 = document.getElementById('navStep1');
+            const nav2 = document.getElementById('navStep2');
+
+            if (stepName === 'studio') {
+                stepStudio.classList.remove('hidden');
+                stepStudio.classList.add('grid');
+                stepDecorate.classList.add('hidden');
+                stepDecorate.classList.remove('grid');
+
+                nav1.className = 'flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-500 text-white shadow-sm transition-all';
+                nav2.className = 'flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-blue-600 transition-all';
+            } else {
+                stepStudio.classList.add('hidden');
+                stepStudio.classList.remove('grid');
+                stepDecorate.classList.remove('hidden');
+                stepDecorate.classList.add('grid');
+
+                nav2.className = 'flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-500 text-white shadow-sm transition-all';
+                nav1.className = 'flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-blue-600 transition-all';
+
+                renderTemplateTextFields();
+                renderBoothCanvas();
+            }
+        }
+
+        // --- MODE SOLO VS MODE LDR 2 SISI ---
+        function setBoothMode(mode) {
+            state.mode = mode;
+            const btnSolo = document.getElementById('btnModeSolo');
+            const btnLDR = document.getElementById('btnModeLDR');
+            const myWrap = document.getElementById('myCamWrapper');
+            const partnerWrap = document.getElementById('partnerCamWrapper');
+            const divider = document.getElementById('ldrCenterDivider');
+            const ldrStatus = document.getElementById('ldrQuickStatus');
+            const labelLeft = document.getElementById('labelLeftSide');
+
+            if (mode === 'solo') {
+                btnSolo.className = 'py-2 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all bg-white text-blue-600 shadow-sm';
+                btnLDR.className = 'py-2 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all text-slate-600 hover:text-blue-800';
+                myWrap.classList.remove('w-1/2');
+                myWrap.classList.add('w-full');
+                partnerWrap.classList.add('hidden');
+                divider.classList.add('hidden');
+                ldrStatus.classList.add('hidden');
+                labelLeft.textContent = 'Mode Solo';
+            } else {
+                btnLDR.className = 'py-2 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all bg-white text-blue-600 shadow-sm';
+                btnSolo.className = 'py-2 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all text-slate-600 hover:text-blue-800';
+                myWrap.classList.remove('w-full');
+                myWrap.classList.add('w-1/2');
+                partnerWrap.classList.remove('hidden');
+                divider.classList.remove('hidden');
+                ldrStatus.classList.remove('hidden');
+                labelLeft.textContent = 'Kamu (Kiri)';
+            }
+        }
+
+        // --- KAMERA LOKAL & MIRROR ---
+        async function initCamera() {
+            const video = document.getElementById('localVideo');
+            const fallback = document.getElementById('localCamFallback');
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } },
+                    audio: false
+                });
+                state.localStream = stream;
+                video.srcObject = stream;
+                fallback.classList.add('hidden');
+                applyVideoFilterStyles();
+            } catch (err) {
+                console.warn('Kamera tidak tersedia atau izin ditolak:', err);
+                fallback.classList.remove('hidden');
+                showToast('Izin kamera belum aktif. Klik "Aktifkan Kamera" pada layar.', 'warning');
+            }
+        }
+
+        function toggleMirror() {
+            state.isMirrored = !state.isMirrored;
+            const localVideo = document.getElementById('localVideo');
+            if (state.isMirrored) {
+                localVideo.classList.add('scale-x-[-1]');
+            } else {
+                localVideo.classList.remove('scale-x-[-1]');
+            }
+            showToast(state.isMirrored ? 'Mode Mirror Aktif' : 'Mode Mirror Dimatikan');
+        }
+
+        // --- FILTER KAMERA ---
+        function renderFilterButtons() {
+            const container = document.getElementById('filterButtonsContainer');
+            if (!container) return;
+            container.innerHTML = FILTERS.map(f => `
+                <button onclick="selectFilter('${f.id}')" id="filter-btn-${f.id}"
+                    class="py-1.5 px-2 rounded-xl border text-[11px] font-bold flex flex-col items-center justify-center gap-0.5 transition-all ${state.filterId === f.id ? 'bg-blue-500 text-white border-blue-500 shadow-sm' : 'bg-white text-slate-700 border-sky-100 hover:border-sky-300'}">
+                    <span>${f.icon}</span>
+                    <span class="truncate max-w-full">${f.name}</span>
+                </button>
+            `).join('');
+        }
+
+        function selectFilter(filterId) {
+            state.filterId = filterId;
+            const filterObj = FILTERS.find(f => f.id === filterId) || FILTERS[0];
+            document.getElementById('activeFilterName').textContent = filterObj.name;
+            renderFilterButtons();
+            applyVideoFilterStyles();
+        }
+
+        function applyVideoFilterStyles() {
+            const filterObj = FILTERS.find(f => f.id === state.filterId) || FILTERS[0];
+            const cssVal = filterObj.css;
+            const localVid = document.getElementById('localVideo');
+            const localBgCan = document.getElementById('localBgCanvas');
+            const remoteVid = document.getElementById('remoteVideo');
+            const partnerBgCan = document.getElementById('partnerBgCanvas');
+            const simCanvas = document.getElementById('simPartnerCanvas');
+            const partnerImg = document.getElementById('uploadedPartnerImg');
+            if (localVid) localVid.style.filter = cssVal;
+            if (localBgCan) localBgCan.style.filter = cssVal;
+            if (remoteVid) remoteVid.style.filter = cssVal;
+            if (partnerBgCan) partnerBgCan.style.filter = cssVal;
+            if (simCanvas) simCanvas.style.filter = cssVal;
+            if (partnerImg) partnerImg.style.filter = cssVal;
+        }
+
+        // --- BACKGROUND EDITOR (PRESET + UPLOAD SENDIRI + SEGMENTASI REAL-TIME) ---
+        function setBgTargetSide(side) {
+            state.bgTargetSide = side;
+            ['both', 'left', 'right'].forEach(s => {
+                const btn = document.getElementById(`bgTarget${s.charAt(0).toUpperCase() + s.slice(1)}`);
+                if (!btn) return;
+                btn.className = s === side
+                    ? 'px-2.5 py-1 rounded-lg bg-blue-500 text-white shadow-sm transition-all'
+                    : 'px-2.5 py-1 rounded-lg text-slate-600 hover:text-blue-800 transition-all';
+            });
+            renderBackgroundPresets();
+        }
+
+        function updateBgSensitivity(val) {
+            state.bgSensitivity = parseInt(val, 10) || 62;
+        }
+
+        function renderBackgroundPresets() {
+            const container = document.getElementById('bgPresetsGrid');
+            if (!container) return;
+
+            const activeId = state.bgTargetSide === 'right' ? state.rightBgId : state.leftBgId;
+            let html = VIRTUAL_BACKGROUNDS.map(bg => {
+                const isSelected = activeId === bg.id;
+                return `
+                    <button onclick="selectVirtualBackground('${bg.id}')" title="${bg.name}"
+                        class="p-1.5 rounded-xl border text-[10px] font-bold flex flex-col items-center justify-center gap-1 transition-all ${isSelected ? 'border-blue-500 bg-sky-50 ring-2 ring-blue-300' : 'border-sky-100 bg-white hover:border-sky-300'}">
+                        <div class="w-full h-7 rounded-lg flex items-center justify-center text-sm shadow-inner" style="background: ${bg.preview}">
+                            ${bg.icon}
+                        </div>
+                        <span class="truncate max-w-full text-slate-700">${bg.name}</span>
+                    </button>
+                `;
+            }).join('');
+
+            const hasCustom = (state.bgTargetSide === 'right' && state.customRightBgCanvas) ||
+                              (state.bgTargetSide !== 'right' && state.customLeftBgCanvas);
+            if (hasCustom) {
+                const isCustomSel = activeId === 'custom';
+                html += `
+                    <button onclick="selectVirtualBackground('custom')" title="Background Upload"
+                        class="p-1.5 rounded-xl border text-[10px] font-bold flex flex-col items-center justify-center gap-1 transition-all ${isCustomSel ? 'border-blue-500 bg-sky-50 ring-2 ring-blue-300' : 'border-sky-100 bg-white hover:border-sky-300'}">
+                        <div class="w-full h-7 rounded-lg bg-gradient-to-tr from-sky-400 to-indigo-400 text-white flex items-center justify-center text-sm">
+                            🖼️
+                        </div>
+                        <span class="truncate max-w-full text-blue-700">Custom</span>
+                    </button>
+                `;
+            }
+
+            container.innerHTML = html;
+        }
+
+        function selectVirtualBackground(bgId) {
+            if (state.bgTargetSide === 'both' || state.bgTargetSide === 'left') {
+                state.leftBgId = bgId;
+            }
+            if (state.bgTargetSide === 'both' || state.bgTargetSide === 'right') {
+                state.rightBgId = bgId;
+            }
+            updateBgCanvasVisibility();
+            renderBackgroundPresets();
+            const bgName = bgId === 'custom' ? 'Background Upload' : (VIRTUAL_BACKGROUNDS.find(b => b.id === bgId)?.name || 'Asli');
+            const targetLabel = state.bgTargetSide === 'both' ? 'kedua sisi' : (state.bgTargetSide === 'left' ? 'sisi kamu' : 'sisi partner');
+            showToast(`Background "${bgName}" diterapkan ke ${targetLabel}.`);
+        }
+
+        function handleCustomBgUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    const c = document.createElement('canvas');
+                    c.width = 480;
+                    c.height = 720;
+                    const ctx = c.getContext('2d');
+                    drawCoverImage(ctx, img, 0, 0, 480, 720, false);
+
+                    if (state.bgTargetSide === 'both' || state.bgTargetSide === 'left') {
+                        state.customLeftBgCanvas = c;
+                        state.leftBgId = 'custom';
+                    }
+                    if (state.bgTargetSide === 'both' || state.bgTargetSide === 'right') {
+                        state.customRightBgCanvas = c;
+                        state.rightBgId = 'custom';
+                    }
+                    updateBgCanvasVisibility();
+                    renderBackgroundPresets();
+                    showToast('Background foto sendiri berhasil dipasang!', 'success');
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+            event.target.value = '';
+        }
+
+        function updateBgCanvasVisibility() {
+            const localVid = document.getElementById('localVideo');
+            const localBgCan = document.getElementById('localBgCanvas');
+            if (localVid && localBgCan) {
+                if (state.leftBgId !== 'none') {
+                    localBgCan.classList.remove('hidden');
+                    localVid.style.opacity = '1';
+                } else {
+                    localBgCan.classList.add('hidden');
+                    localVid.style.opacity = '1';
+                }
+            }
+
+            const remoteVid = document.getElementById('remoteVideo');
+            const partnerBgCan = document.getElementById('partnerBgCanvas');
+            const partnerImg = document.getElementById('uploadedPartnerImg');
+            if (partnerBgCan) {
+                const showPartnerBg = state.rightBgId !== 'none' && (state.partnerSource === 'webrtc' || state.partnerSource === 'image');
+                if (showPartnerBg) {
+                    partnerBgCan.classList.remove('hidden');
+                    if (remoteVid) remoteVid.style.opacity = '1';
+                    if (partnerImg) partnerImg.style.opacity = '1';
+                } else {
+                    partnerBgCan.classList.add('hidden');
+                    if (remoteVid) remoteVid.style.opacity = '1';
+                    if (partnerImg) partnerImg.style.opacity = '1';
+                }
+            }
+        }
+
+        function getPresetBackgroundCanvas(bgId) {
+            if (generatedBgCache[bgId]) return generatedBgCache[bgId];
+            const c = document.createElement('canvas');
+            c.width = 480;
+            c.height = 720;
+            const ctx = c.getContext('2d');
+            const W = 480, H = 720;
+
+            if (bgId === 'sunset_beach') {
+                // Langit senja hangat & laut + rumput hijau dengan dua pohon
+                const sky = ctx.createLinearGradient(0, 0, 0, H * 0.56);
+                sky.addColorStop(0, '#CBD5E1');
+                sky.addColorStop(0.55, '#FDE68A');
+                sky.addColorStop(1, '#FB923C');
+                ctx.fillStyle = sky;
+                ctx.fillRect(0, 0, W, H * 0.56);
+
+                // Matahari terbenam
+                ctx.fillStyle = '#FFFBEB';
+                ctx.beginPath(); ctx.arc(W * 0.42, H * 0.50, 14, 0, Math.PI * 2); ctx.fill();
+
+                // Laut & dermaga
+                ctx.fillStyle = '#E2E8F0';
+                ctx.fillRect(0, H * 0.51, W, H * 0.06);
+                ctx.fillStyle = '#D6D3D1';
+                ctx.fillRect(0, H * 0.57, W, H * 0.03);
+
+                // Hamparan rumput hijau
+                const grass = ctx.createLinearGradient(0, H * 0.60, 0, H);
+                grass.addColorStop(0, '#65A30D');
+                grass.addColorStop(1, '#365314');
+                ctx.fillStyle = grass;
+                ctx.fillRect(0, H * 0.60, W, H * 0.40);
+
+                // Dua pohon kiri & kanan
+                [
+                    { tx: 42, ty: 260, r: 72 },
+                    { tx: 432, ty: 295, r: 64 }
+                ].forEach(tr => {
+                    ctx.fillStyle = '#3F2E21';
+                    ctx.fillRect(tr.tx - 8, tr.ty + 20, 16, 190);
+                    ctx.fillStyle = '#293824';
+                    ctx.beginPath(); ctx.arc(tr.tx, tr.ty, tr.r, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(tr.tx - 24, tr.ty + 22, tr.r * 0.72, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(tr.tx + 24, tr.ty + 18, tr.r * 0.72, 0, Math.PI * 2); ctx.fill();
+                });
+            } else if (bgId === 'pink_cafe') {
+                // Fasad bangunan klasik pink pastel & pintu biru abu-abu (Montmartre)
+                ctx.fillStyle = '#F5DCE0';
+                ctx.fillRect(0, 0, W, H * 0.78);
+
+                // Garis blok batu dinding
+                ctx.strokeStyle = '#E5C3C9';
+                ctx.lineWidth = 2;
+                for (let y = 20; y < H * 0.78; y += 28) {
+                    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+                }
+
+                // Kanopi biru keabuan bertuliskan MONTMARTRE
+                ctx.fillStyle = '#7C8FA6';
+                ctx.fillRect(24, H * 0.34, W - 48, 36);
+                ctx.fillStyle = '#E2E8F0';
+                ctx.font = 'bold 16px Georgia, serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('M  O  N  T  M  A  R  T  R  E', W / 2, H * 0.34 + 24);
+
+                // Pintu ganda biru pastel & tirai krem
+                ctx.fillStyle = '#8DA2B8';
+                ctx.fillRect(145, H * 0.42, 190, H * 0.36);
+                ctx.fillStyle = '#FEF3C7';
+                ctx.fillRect(162, H * 0.48, 66, 130);
+                ctx.fillRect(252, H * 0.48, 66, 130);
+
+                // Trotoar abu-abu dengan bintang
+                ctx.fillStyle = '#64748B';
+                ctx.fillRect(0, H * 0.78, W, H * 0.22);
+                ctx.fillStyle = '#FBCFE8';
+                ctx.font = '42px sans-serif';
+                ctx.fillText('★', W * 0.46, H * 0.90);
+            } else if (bgId === 'anime_street') {
+                // Jalan kota Jepang bergaya anime cerah dengan pepohonan & trotoar
+                const sky = ctx.createLinearGradient(0, 0, 0, H * 0.62);
+                sky.addColorStop(0, '#BAE6FD');
+                sky.addColorStop(1, '#F1F5F9');
+                ctx.fillStyle = sky;
+                ctx.fillRect(0, 0, W, H * 0.62);
+
+                // Gedung latar
+                ctx.fillStyle = '#94A3B8';
+                ctx.fillRect(290, 120, 160, 320);
+                ctx.fillStyle = '#64748B';
+                ctx.fillRect(60, 180, 130, 260);
+
+                // Trotoar perspektif & garis kuning disabilitas
+                ctx.fillStyle = '#E2E8F0';
+                ctx.fillRect(0, H * 0.62, W, H * 0.38);
+                ctx.strokeStyle = '#94A3B8';
+                ctx.lineWidth = 2;
+                for (let y = H * 0.64; y < H; y += 22) {
+                    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+                }
+                ctx.fillStyle = '#FACC15';
+                ctx.beginPath();
+                ctx.moveTo(310, H * 0.62);
+                ctx.lineTo(324, H * 0.62);
+                ctx.lineTo(465, H);
+                ctx.lineTo(440, H);
+                ctx.closePath();
+                ctx.fill();
+
+                // Pohon rindang di sisi kiri
+                ctx.fillStyle = '#5C4033';
+                ctx.fillRect(36, 180, 24, 390);
+                ctx.fillStyle = '#3F6212';
+                for (let i = 0; i < 18; i++) {
+                    ctx.beginPath();
+                    ctx.arc(40 + (i % 5) * 58, 70 + Math.floor(i / 5) * 52, 54, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            } else if (bgId === 'sunny_park') {
+                // Padang rumput hijau cerah dengan naungan dahan pohon besar
+                const lawn = ctx.createLinearGradient(0, H * 0.45, 0, H);
+                lawn.addColorStop(0, '#BEF264');
+                lawn.addColorStop(0.5, '#84CC16');
+                lawn.addColorStop(1, '#4D7C0F');
+                ctx.fillStyle = lawn;
+                ctx.fillRect(0, 0, W, H);
+
+                // Pepohonan jauh
+                ctx.fillStyle = '#365314';
+                ctx.fillRect(0, H * 0.25, W, H * 0.24);
+
+                // Dahan & dedaunan pohon besar di atas
+                ctx.strokeStyle = '#4A3728';
+                ctx.lineWidth = 28;
+                ctx.beginPath(); ctx.moveTo(W, 240); ctx.quadraticCurveTo(320, 80, 120, 20); ctx.stroke();
+
+                ctx.fillStyle = '#A3E635';
+                for (let lx = 20; lx <= W; lx += 46) {
+                    for (let ly = 20; ly <= 260; ly += 48) {
+                        ctx.beginPath();
+                        ctx.arc(lx + (ly % 30), ly, 36, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            } else if (bgId === 'watercolor_stars') {
+                // Cat air biru pastel lembut dengan bintang-bintang piksel putih
+                ctx.fillStyle = '#F8FAFC';
+                ctx.fillRect(0, 0, W, H);
+                const wash = ctx.createRadialGradient(W * 0.5, H * 0.45, 30, W * 0.5, H * 0.45, 340);
+                wash.addColorStop(0, 'rgba(147, 197, 253, 0.72)');
+                wash.addColorStop(0.6, 'rgba(219, 234, 254, 0.65)');
+                wash.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                ctx.fillStyle = wash;
+                ctx.fillRect(0, 0, W, H);
+
+                // Bintang bergaya piksel putih
+                const stars = [
+                    { x: 95, y: 165, s: 58 },
+                    { x: 255, y: 275, s: 44 },
+                    { x: 385, y: 425, s: 64 },
+                    { x: 135, y: 495, s: 52 }
+                ];
+                ctx.strokeStyle = '#FFFFFF';
+                ctx.lineWidth = 6;
+                ctx.setLineDash([7, 4]);
+                stars.forEach(st => {
+                    ctx.beginPath();
+                    for (let i = 0; i < 5; i++) {
+                        const a1 = (i * 72 - 90) * Math.PI / 180;
+                        const a2 = (i * 72 - 54) * Math.PI / 180;
+                        ctx.lineTo(st.x + Math.cos(a1) * st.s, st.y + Math.sin(a1) * st.s);
+                        ctx.lineTo(st.x + Math.cos(a2) * (st.s * 0.45), st.y + Math.sin(a2) * (st.s * 0.45));
+                    }
+                    ctx.closePath();
+                    ctx.stroke();
+                });
+                ctx.setLineDash([]);
+            } else if (bgId === 'pastel_stars') {
+                // Latar biru bayi (#CDE7F8) dengan pola bintang putih berulang rapi
+                ctx.fillStyle = '#CDE7F8';
+                ctx.fillRect(0, 0, W, H);
+                ctx.fillStyle = '#FFFFFF';
+                ctx.font = '20px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                for (let row = 0; row < 16; row++) {
+                    const offsetX = (row % 2) * 38;
+                    for (let col = 0; col < 7; col++) {
+                        ctx.fillText('★', 24 + col * 76 + offsetX, 24 + row * 46);
+                    }
+                }
+            } else if (bgId === 'blue_denim') {
+                // Tekstur kain denim biru tua
+                ctx.fillStyle = '#2B4570';
+                ctx.fillRect(0, 0, W, H);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+                ctx.lineWidth = 1;
+                for (let d = -H; d < W + H; d += 5) {
+                    ctx.beginPath(); ctx.moveTo(d, 0); ctx.lineTo(d + H * 0.5, H); ctx.stroke();
+                }
+                ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+                for (let d = 0; d < W + H; d += 6) {
+                    ctx.beginPath(); ctx.moveTo(d, 0); ctx.lineTo(d - H * 0.5, H); ctx.stroke();
+                }
+            }
+
+            generatedBgCache[bgId] = c;
+            return c;
+        }
+
+        function processChromaFrame(sourceEl, targetCanvas, bgId, customBgCanvas, mirror = false) {
+            if (!targetCanvas) return;
+            const W = 480, H = 720;
+            if (targetCanvas.width !== W) targetCanvas.width = W;
+            if (targetCanvas.height !== H) targetCanvas.height = H;
+
+            // Cek kesiapan sumber gambar/video
+            const isVideoReady = sourceEl && sourceEl.videoWidth > 0 && sourceEl.readyState >= 2;
+            const isImgReady = sourceEl && sourceEl.naturalWidth > 0;
+
+            // Jika AI Selfie Segmentation siap dan tidak sibuk, gunakan deteksi AI
+            if (selfieSegModel && (isVideoReady || isImgReady)) {
+                if (!isSegBusy) {
+                    isSegBusy = true;
+                    currentSegTarget = { canvas: targetCanvas, bgId, customBgCanvas, mirror };
+                    selfieSegModel.send({ image: sourceEl }).catch(() => {
+                        isSegBusy = false;
+                    });
+                }
+                return;
+            }
+
+            const bgSource = bgId === 'custom' ? customBgCanvas : getPresetBackgroundCanvas(bgId);
+            const tCtx = targetCanvas.getContext('2d');
+
+            // Gambar background pilihan terlebih dahulu
+            if (bgSource) {
+                tCtx.drawImage(bgSource, 0, 0, W, H);
+            } else {
+                tCtx.fillStyle = '#DBEAFE';
+                tCtx.fillRect(0, 0, W, H);
+            }
+
+            if (!isVideoReady && !isImgReady) return;
+
+            const segW = 240, segH = 360;
+            offscreenSegCanvas.width = segW;
+            offscreenSegCanvas.height = segH;
+            drawCoverImage(offscreenSegCtx, sourceEl, 0, 0, segW, segH, mirror);
+
+            const frame = offscreenSegCtx.getImageData(0, 0, segW, segH);
+            const data = frame.data;
+
+            // Ambil sampel warna latar dari sudut kiri atas, kanan atas, dan tengah atas
+            const sampleOffsets = [
+                (4 * segW + 4) * 4,
+                (4 * segW + (segW - 5)) * 4,
+                (4 * segW + Math.floor(segW * 0.2)) * 4,
+                (4 * segW + Math.floor(segW * 0.8)) * 4
+            ];
+            let bgR = 0, bgG = 0, bgB = 0;
+            sampleOffsets.forEach(idx => {
+                bgR += data[idx];
+                bgG += data[idx + 1];
+                bgB += data[idx + 2];
+            });
+            bgR /= sampleOffsets.length;
+            bgG /= sampleOffsets.length;
+            bgB /= sampleOffsets.length;
+
+            // Skala sensitivitas lebih lembut agar wajah tidak ikut terpotong
+            const thresh = Math.max(15, state.bgSensitivity * 0.55);
+            const feather = 28;
+            let visiblePersonPixels = 0;
+
+            for (let y = 0; y < segH; y++) {
+                for (let x = 0; x < segW; x++) {
+                    const i = (y * segW + x) * 4;
+                    const r = data[i], g = data[i + 1], b = data[i + 2];
+                    const dist = Math.sqrt((r - bgR) ** 2 + (g - bgG) ** 2 + (b - bgB) ** 2);
+
+                    // Lindungi area wajah & tubuh di tengah-bawah secara kuat
+                    const nx = (x - segW * 0.5) / (segW * 0.36);
+                    const ny = (y - segH * 0.62) / (segH * 0.45);
+                    const distFromBodyCenter = nx * nx + ny * ny;
+                    const centerBias = distFromBodyCenter < 1 ? 0.35 : 1.0;
+                    const effectiveDist = dist / centerBias;
+
+                    if (effectiveDist < thresh) {
+                        data[i + 3] = 0;
+                    } else if (effectiveDist < thresh + feather) {
+                        data[i + 3] = Math.round(((effectiveDist - thresh) / feather) * 255);
+                        visiblePersonPixels++;
+                    } else {
+                        visiblePersonPixels++;
+                    }
+                }
+            }
+
+            // Pengaman: Jika terlalu banyak piksel terhapus, tampilkan overlay kamera lembut agar tidak hilang
+            if (visiblePersonPixels < segW * segH * 0.08) {
+                tCtx.save();
+                drawCoverImage(tCtx, sourceEl, 0, 0, W, H, mirror);
+                tCtx.restore();
+                return;
+            }
+
+            offscreenSegCtx.putImageData(frame, 0, 0);
+            tCtx.drawImage(offscreenSegCanvas, 0, 0, W, H);
+        }
+
+        function startVirtualBgLoop() {
+            if (bgProcessorId) cancelAnimationFrame(bgProcessorId);
+            function loop() {
+                if (state.leftBgId !== 'none') {
+                    const localVid = document.getElementById('localVideo');
+                    const localBgCan = document.getElementById('localBgCanvas');
+                    processChromaFrame(localVid, localBgCan, state.leftBgId, state.customLeftBgCanvas, state.isMirrored);
+                }
+                if (state.rightBgId !== 'none') {
+                    const partnerBgCan = document.getElementById('partnerBgCanvas');
+                    if (state.partnerSource === 'webrtc') {
+                        const remoteVid = document.getElementById('remoteVideo');
+                        processChromaFrame(remoteVid, partnerBgCan, state.rightBgId, state.customRightBgCanvas, true);
+                    } else if (state.partnerSource === 'image' && state.partnerImageObj) {
+                        processChromaFrame(state.partnerImageObj, partnerBgCan, state.rightBgId, state.customRightBgCanvas, false);
+                    }
+                }
+                bgProcessorId = requestAnimationFrame(loop);
+            }
+            bgProcessorId = requestAnimationFrame(loop);
+        }
+
+        // --- KONEKSI LDR (PEERJS, SIMULASI PARTNER, UNGGAH FOTO) ---
+        function initPeerConnection() {
+            const randomNum = Math.floor(1000 + Math.random() * 9000);
+            const roomCode = `DUO-${randomNum}`;
+            state.myRoomCode = roomCode;
+            const inputEl = document.getElementById('myRoomCodeInput');
+            if (inputEl) inputEl.value = roomCode;
+
+            if (typeof Peer === 'undefined') return;
+            try {
+                const peer = new Peer(roomCode);
+                state.peer = peer;
+
+                peer.on('open', (id) => {
+                    state.myRoomCode = id;
+                    if (inputEl) inputEl.value = id;
+                });
+
+                peer.on('call', (call) => {
+                    call.answer(state.localStream || undefined);
+                    handleIncomingCall(call);
+                });
+
+                peer.on('error', (err) => {
+                    console.warn('PeerJS notice:', err.type);
+                });
+            } catch (e) {
+                console.warn('PeerJS init skipped:', e);
+            }
+        }
+
+        function handleIncomingCall(call) {
+            state.activeCall = call;
+            call.on('stream', (remoteStream) => {
+                state.remoteStream = remoteStream;
+                state.partnerSource = 'webrtc';
+                stopPartnerSimulation();
+
+                const remoteVideo = document.getElementById('remoteVideo');
+                remoteVideo.srcObject = remoteStream;
+                remoteVideo.classList.remove('hidden');
+                document.getElementById('simPartnerCanvas').classList.add('hidden');
+                document.getElementById('uploadedPartnerImg').classList.add('hidden');
+                document.getElementById('partnerEmptyOverlay').classList.add('hidden');
+                document.getElementById('btnSwitchSimAvatar').classList.add('hidden');
+
+                updateBgCanvasVisibility();
+                updatePartnerConnectedUI('Partner Terhubung! 🩵', true);
+                showToast('Partner LDR berhasil masuk ke booth!', 'success');
+            });
+        }
+
+        function joinPartnerRoom() {
+            const code = (document.getElementById('joinRoomCodeInput').value || '').trim().toUpperCase();
+            if (!code) {
+                showToast('Masukkan kode room partner terlebih dahulu!', 'warning');
+                return;
+            }
+            if (!state.peer) {
+                showToast('Layanan koneksi P2P sedang memuat, coba sebentar lagi.', 'warning');
+                return;
+            }
+            setBoothMode('ldr');
+            showToast(`Menghubungkan ke room ${code}...`);
+            const call = state.peer.call(code, state.localStream || new MediaStream());
+            if (call) {
+                handleIncomingCall(call);
+                closeInviteModal();
+            }
+        }
+
+        function checkUrlInviteParam() {
+            const params = new URLSearchParams(window.location.search);
+            const roomParam = params.get('room');
+            if (roomParam) {
+                document.getElementById('joinRoomCodeInput').value = roomParam.toUpperCase();
+                openInviteModal();
+            }
+        }
+
+        function updatePartnerConnectedUI(labelText, isOnline) {
+            document.getElementById('ldrBadgeText').textContent = labelText;
+            document.getElementById('headerInviteLabel').textContent = isOnline ? 'Partner Aktif ✓' : 'Undang Partner LDR';
+            document.getElementById('partnerStatusDot').className = `relative inline-flex rounded-full h-2.5 w-2.5 ${isOnline ? 'bg-emerald-300' : 'bg-amber-200'}`;
+            document.getElementById('partnerBadgeDot').className = `w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-400' : 'bg-amber-300'}`;
+            document.getElementById('labelRightSide').textContent = isOnline ? 'Partner (Kanan)' : 'Partner';
+        }
+
+        // Simulasi Partner Virtual (Karakter Animasi Lucu)
+        const SIM_AVATARS = [
+            { id: 'sky_bear', name: 'Beruang Awan', bg1: '#BAE6FD', bg2: '#60A5FA', emoji: '🧸', accessory: '🩵' },
+            { id: 'bunny_blue', name: 'Kelinci Biru', bg1: '#DBEAFE', bg2: '#818CF8', emoji: '🐰', accessory: '🎀' },
+            { id: 'cat_astronaut', name: 'Kucing Langit', bg1: '#E0F2FE', bg2: '#38BDF8', emoji: '🐱', accessory: '✨' }
+        ];
+
+        function activatePartnerSimulation(charId = 'sky_bear') {
+            setBoothMode('ldr');
+            state.partnerSource = 'simulation';
+            state.simCharacter = charId;
+
+            const simCanvas = document.getElementById('simPartnerCanvas');
+            simCanvas.classList.remove('hidden');
+            document.getElementById('remoteVideo').classList.add('hidden');
+            document.getElementById('uploadedPartnerImg').classList.add('hidden');
+            document.getElementById('partnerEmptyOverlay').classList.add('hidden');
+
+            const switchBtn = document.getElementById('btnSwitchSimAvatar');
+            switchBtn.classList.remove('hidden');
+            switchBtn.classList.add('flex');
+
+            updatePartnerConnectedUI('Simulasi Partner ✨', true);
+            startPartnerSimulationLoop();
+            showToast('Mode Simulasi Partner aktif! Siap foto bareng.', 'success');
+        }
+
+        function cycleSimAvatar() {
+            const idx = SIM_AVATARS.findIndex(a => a.id === state.simCharacter);
+            const next = SIM_AVATARS[(idx + 1) % SIM_AVATARS.length];
+            state.simCharacter = next.id;
+            showToast(`Karakter partner: ${next.name}`);
+        }
+
+        function startPartnerSimulationLoop() {
+            stopPartnerSimulation();
+            const canvas = document.getElementById('simPartnerCanvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = 480;
+            canvas.height = 720;
+
+            function drawSim(time) {
+                const avatar = SIM_AVATARS.find(a => a.id === state.simCharacter) || SIM_AVATARS[0];
+                const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+                grad.addColorStop(0, avatar.bg1);
+                grad.addColorStop(1, avatar.bg2);
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                // Awan melayang lembut
+                const t = time * 0.002;
+                ctx.fillStyle = 'rgba(255,255,255,0.45)';
+                ctx.beginPath();
+                ctx.arc(110 + Math.sin(t) * 18, 130, 48, 0, Math.PI * 2);
+                ctx.arc(155 + Math.sin(t) * 18, 125, 38, 0, Math.PI * 2);
+                ctx.arc(350 - Math.cos(t) * 15, 210, 42, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Karakter tengah bergoyang ceria
+                const bounceY = Math.sin(t * 2) * 12;
+                const tilt = Math.sin(t * 1.5) * 0.08;
+                ctx.save();
+                ctx.translate(canvas.width / 2, canvas.height * 0.54 + bounceY);
+                ctx.rotate(tilt);
+                ctx.font = '185px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(avatar.emoji, 0, 0);
+
+                // Aksesori melayang di atas kepala
+                ctx.font = '64px sans-serif';
+                ctx.fillText(avatar.accessory, 65, -105 + Math.cos(t * 3) * 6);
+                ctx.restore();
+
+                simAnimationId = requestAnimationFrame(drawSim);
+            }
+            simAnimationId = requestAnimationFrame(drawSim);
+        }
+
+        function stopPartnerSimulation() {
+            if (simAnimationId) {
+                cancelAnimationFrame(simAnimationId);
+                simAnimationId = null;
+            }
+        }
+
+        function handlePartnerImageUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    state.partnerImageObj = img;
+                    state.partnerSource = 'image';
+                    stopPartnerSimulation();
+                    setBoothMode('ldr');
+
+                    const partnerImgEl = document.getElementById('uploadedPartnerImg');
+                    partnerImgEl.src = e.target.result;
+                    partnerImgEl.classList.remove('hidden');
+                    document.getElementById('remoteVideo').classList.add('hidden');
+                    document.getElementById('simPartnerCanvas').classList.add('hidden');
+                    document.getElementById('partnerEmptyOverlay').classList.add('hidden');
+                    document.getElementById('btnSwitchSimAvatar').classList.add('hidden');
+
+                    updateBgCanvasVisibility();
+                    updatePartnerConnectedUI('Foto Partner Terpasang 🖼️', true);
+                    showToast('Foto partner berhasil dimuat ke sisi kanan!', 'success');
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // Modal Undang Partner
+        function openInviteModal() {
+            document.getElementById('inviteModal').classList.remove('hidden');
+        }
+        function closeInviteModal() {
+            document.getElementById('inviteModal').classList.add('hidden');
+        }
+
+        function copyTextFallback(text, successMsg) {
+            const tempInput = document.createElement('textarea');
+            tempInput.value = text;
+            tempInput.style.position = 'fixed';
+            tempInput.style.opacity = '0';
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            try {
+                document.execCommand('copy');
+                showToast(successMsg, 'success');
+            } catch (err) {
+                showToast('Gagal menyalin otomatis, silakan salin manual.', 'warning');
+            }
+            document.body.removeChild(tempInput);
+        }
+
+        function copyRoomCode() {
+            copyTextFallback(state.myRoomCode, `Kode Room "${state.myRoomCode}" berhasil disalin!`);
+        }
+
+        function copyInviteLink() {
+            const url = new URL(window.location.href);
+            url.searchParams.set('room', state.myRoomCode);
+            copyTextFallback(url.toString(), 'Link undangan LDR berhasil disalin!');
+        }
+
+        // --- LAYOUT & SLOT FOTO ---
+        function getRequiredShotsCount() {
+            return state.layout === 'strip3' ? 3 : 4;
+        }
+
+        function setLayout(layoutId) {
+            state.layout = layoutId;
+            document.querySelectorAll('.layout-btn').forEach(btn => {
+                btn.className = 'layout-btn p-2.5 rounded-2xl border-2 border-sky-100 bg-white text-center transition-all hover:border-sky-300';
+            });
+            const activeBtn = document.getElementById(`layout-${layoutId}`);
+            if (activeBtn) {
+                activeBtn.className = 'layout-btn p-2.5 rounded-2xl border-2 border-blue-500 bg-sky-50/80 text-center transition-all';
+            }
+            renderShotSlotsPreview();
+            if (state.step === 'decorate') renderBoothCanvas();
+        }
+
+        function renderShotSlotsPreview() {
+            const total = getRequiredShotsCount();
+            const container = document.getElementById('shotSlotsPreview');
+            if (!container) return;
+
+            let capturedCount = 0;
+            let html = '';
+            for (let i = 0; i < total; i++) {
+                const photoUrl = state.photos[i];
+                if (photoUrl) capturedCount++;
+                html += `
+                    <div class="relative aspect-[4/3] rounded-2xl overflow-hidden border-2 ${photoUrl ? 'border-blue-400 bg-slate-900' : 'border-dashed border-sky-300 bg-sky-50/70'} flex items-center justify-center">
+                        ${photoUrl ? `
+                            <img src="${photoUrl}" alt="Pose ${i + 1}" class="w-full h-full object-cover" />
+                            <button onclick="retakeSingleShot(${i})" class="absolute bottom-1.5 right-1.5 px-2.5 py-1 rounded-lg bg-slate-900/75 hover:bg-blue-600 text-white text-[10px] font-bold backdrop-blur-sm shadow">
+                                🔄 Retake
+                            </button>
+                            <span class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-blue-500/90 text-white text-[10px] font-bold">#${i + 1}</span>
+                        ` : `
+                            <div class="text-center text-sky-400">
+                                <span class="text-lg block">📷</span>
+                                <span class="text-[11px] font-bold">Pose ${i + 1}</span>
+                            </div>
+                        `}
+                    </div>
+                `;
+            }
+            container.innerHTML = html;
+            document.getElementById('capturedCounterBadge').textContent = `${capturedCount} / ${total} Foto`;
+
+            const goBtn = document.getElementById('btnGoToDecorate');
+            if (capturedCount > 0) {
+                goBtn.classList.remove('hidden');
+            } else {
+                goBtn.classList.add('hidden');
+            }
+        }
+
+        // --- PROSES PEMOTRETAN (COUNTDOWN + FLASH + COMPOSITE 2 SISI) ---
+        function triggerFlashEffect() {
+            const flash = document.getElementById('flashOverlay');
+            flash.classList.remove('flash-active');
+            void flash.offsetWidth;
+            flash.classList.add('flash-active');
+        }
+
+        function drawCoverImage(ctx, source, dx, dy, dWidth, dHeight, mirror = false) {
+            const sWidth = source.videoWidth || source.naturalWidth || source.width || 640;
+            const sHeight = source.videoHeight || source.naturalHeight || source.height || 480;
+            if (!sWidth || !sHeight) return;
+
+            const targetRatio = dWidth / dHeight;
+            const sourceRatio = sWidth / sHeight;
+            let sx = 0, sy = 0, sw = sWidth, sh = sHeight;
+
+            if (sourceRatio > targetRatio) {
+                sw = sHeight * targetRatio;
+                sx = (sWidth - sw) / 2;
+            } else {
+                sh = sWidth / targetRatio;
+                sy = (sHeight - sh) / 2;
+            }
+
+            ctx.save();
+            if (mirror) {
+                ctx.translate(dx + dWidth, dy);
+                ctx.scale(-1, 1);
+                ctx.drawImage(source, sx, sy, sw, sh, 0, 0, dWidth, dHeight);
+            } else {
+                ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dWidth, dHeight);
+            }
+            ctx.restore();
+        }
+
+        function captureCurrentFrameDataURL() {
+            const capCanvas = document.createElement('canvas');
+            capCanvas.width = 960;
+            capCanvas.height = 720;
+            const ctx = capCanvas.getContext('2d');
+
+            const filterObj = FILTERS.find(f => f.id === state.filterId) || FILTERS[0];
+            ctx.filter = filterObj.css;
+
+            const localVideo = document.getElementById('localVideo');
+            const localBgCanvas = document.getElementById('localBgCanvas');
+            const useLocalBg = state.leftBgId !== 'none' && localBgCanvas;
+            const hasLocalVideo = localVideo && localVideo.readyState >= 2;
+
+            if (state.mode === 'solo') {
+                if (useLocalBg) {
+                    drawCoverImage(ctx, localBgCanvas, 0, 0, 960, 720, false);
+                } else if (hasLocalVideo) {
+                    drawCoverImage(ctx, localVideo, 0, 0, 960, 720, state.isMirrored);
+                } else {
+                    ctx.fillStyle = '#DBEAFE';
+                    ctx.fillRect(0, 0, 960, 720);
+                    ctx.filter = 'none';
+                    ctx.fillStyle = '#1E3A8A';
+                    ctx.font = 'bold 34px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('📸 Pose Solo DuoBooth', 480, 360);
+                }
+            } else {
+                // Sisi Kiri: Kamu
+                if (useLocalBg) {
+                    drawCoverImage(ctx, localBgCanvas, 0, 0, 480, 720, false);
+                } else if (hasLocalVideo) {
+                    drawCoverImage(ctx, localVideo, 0, 0, 480, 720, state.isMirrored);
+                } else {
+                    ctx.fillStyle = '#E0F2FE';
+                    ctx.fillRect(0, 0, 480, 720);
+                    ctx.save();
+                    ctx.filter = 'none';
+                    ctx.fillStyle = '#0369A1';
+                    ctx.font = 'bold 26px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('Kamu 🩵', 240, 360);
+                    ctx.restore();
+                }
+
+                // Sisi Kanan: Partner
+                const remoteVideo = document.getElementById('remoteVideo');
+                const partnerBgCanvas = document.getElementById('partnerBgCanvas');
+                const simCanvas = document.getElementById('simPartnerCanvas');
+                const usePartnerBg = state.rightBgId !== 'none' && partnerBgCanvas && (state.partnerSource === 'webrtc' || state.partnerSource === 'image');
+
+                if (usePartnerBg) {
+                    drawCoverImage(ctx, partnerBgCanvas, 480, 0, 480, 720, false);
+                } else if (state.partnerSource === 'webrtc' && remoteVideo && remoteVideo.readyState >= 2) {
+                    drawCoverImage(ctx, remoteVideo, 480, 0, 480, 720, true);
+                } else if (state.partnerSource === 'simulation' && simCanvas) {
+                    drawCoverImage(ctx, simCanvas, 480, 0, 480, 720, false);
+                } else if (state.partnerSource === 'image' && state.partnerImageObj) {
+                    drawCoverImage(ctx, state.partnerImageObj, 480, 0, 480, 720, false);
+                } else if (state.rightBgId !== 'none') {
+                    const bgOnly = state.rightBgId === 'custom' ? state.customRightBgCanvas : getPresetBackgroundCanvas(state.rightBgId);
+                    if (bgOnly) drawCoverImage(ctx, bgOnly, 480, 0, 480, 720, false);
+                } else {
+                    ctx.save();
+                    ctx.filter = 'none';
+                    const grad = ctx.createLinearGradient(480, 0, 960, 720);
+                    grad.addColorStop(0, '#DBEAFE');
+                    grad.addColorStop(1, '#BAE6FD');
+                    ctx.fillStyle = grad;
+                    ctx.fillRect(480, 0, 480, 720);
+                    ctx.font = '90px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('🧸', 720, 340);
+                    ctx.fillStyle = '#1E3A8A';
+                    ctx.font = 'bold 22px sans-serif';
+                    ctx.fillText('Menunggu Partner 💌', 720, 420);
+                    ctx.restore();
+                }
+
+                // Garis pemisah tipis tengah
+                ctx.save();
+                ctx.filter = 'none';
+                ctx.fillStyle = 'rgba(255,255,255,0.75)';
+                ctx.fillRect(479, 0, 2, 720);
+                ctx.restore();
+            }
+
+            return capCanvas.toDataURL('image/png');
+        }
+
+        function runCountdownForSlot(slotIndex, totalSlots) {
+            return new Promise((resolve) => {
+                const overlay = document.getElementById('countdownOverlay');
+                const slotText = document.getElementById('countdownSlotText');
+                const numEl = document.getElementById('countdownNumber');
+
+                overlay.classList.remove('hidden');
+                slotText.textContent = `Pose ${slotIndex + 1} dari ${totalSlots}`;
+                let count = 3;
+                numEl.textContent = count;
+
+                const timer = setInterval(() => {
+                    count--;
+                    if (count > 0) {
+                        numEl.textContent = count;
+                    } else {
+                        clearInterval(timer);
+                        overlay.classList.add('hidden');
+                        triggerFlashEffect();
+                        const dataUrl = captureCurrentFrameDataURL();
+                        state.photos[slotIndex] = dataUrl;
+                        preloadPhotoImage(slotIndex, dataUrl);
+                        renderShotSlotsPreview();
+                        resolve();
+                    }
+                }, 850);
+            });
+        }
+
+        function preloadPhotoImage(index, dataUrl) {
+            const img = new Image();
+            img.onload = () => {
+                loadedPhotoImages[index] = img;
+                if (state.step === 'decorate') renderBoothCanvas();
+            };
+            img.src = dataUrl;
+        }
+
+        async function startPhotoSession() {
+            if (state.isCapturing) return;
+            state.isCapturing = true;
+            const btn = document.getElementById('btnStartCapture');
+            btn.disabled = true;
+            btn.classList.add('opacity-70');
+
+            const total = getRequiredShotsCount();
+            for (let i = 0; i < total; i++) {
+                await runCountdownForSlot(i, total);
+                if (i < total - 1) {
+                    await new Promise(r => setTimeout(r, 450));
+                }
+            }
+
+            state.isCapturing = false;
+            btn.disabled = false;
+            btn.classList.remove('opacity-70');
+            showToast('Sesi foto selesai! Kamu bisa retake atau lanjut menghias stiker.', 'success');
+        }
+
+        async function retakeSingleShot(slotIndex) {
+            if (state.isCapturing) return;
+            state.isCapturing = true;
+            const total = getRequiredShotsCount();
+            await runCountdownForSlot(slotIndex, total);
+            state.isCapturing = false;
+            showToast(`Pose #${slotIndex + 1} berhasil diambil ulang!`, 'success');
+        }
+
+        function resetAllShots() {
+            if (state.isCapturing) return;
+            state.photos = [null, null, null, null];
+            loadedPhotoImages = [null, null, null, null];
+            renderShotSlotsPreview();
+            showToast('Semua hasil jepretan telah direset.');
+        }
+
+        // --- PEMILIHAN TEMPLATE BINGKAI ---
+        function renderTemplateGrids() {
+            const renderList = (containerId) => {
+                const container = document.getElementById(containerId);
+                if (!container) return;
+                container.innerHTML = TEMPLATES.map(tpl => {
+                    const isSelected = state.templateId === tpl.id;
+                    return `
+                        <button onclick="selectTemplate('${tpl.id}')"
+                            class="p-2 rounded-2xl border-2 text-left transition-all flex items-center gap-2 ${isSelected ? 'border-blue-500 bg-sky-50 shadow-sm' : 'border-sky-100 bg-white hover:border-sky-300'}">
+                            <div class="w-8 h-8 rounded-xl border border-slate-200 flex items-center justify-center text-sm shrink-0" style="background: ${tpl.previewBg}">
+                                ${tpl.badge}
+                            </div>
+                            <span class="text-[11px] font-bold text-slate-800 leading-tight line-clamp-2">${tpl.name}</span>
+                        </button>
+                    `;
+                }).join('');
+            };
+            renderList('templateGridStudio');
+            renderList('templateGridEditor');
+        }
+
+        function selectTemplate(templateId) {
+            state.templateId = templateId;
+            renderTemplateGrids();
+            renderTemplateTextFields();
+            if (state.step === 'decorate') renderBoothCanvas();
+        }
+
+        function selectCustomFrameColor(hexColor) {
+            state.customColor = hexColor;
+            state.templateId = 'custom';
+            document.getElementById('customFrameColor').value = hexColor;
+            document.getElementById('customFrameColorEditor').value = hexColor;
+            renderTemplateGrids();
+            renderTemplateTextFields();
+            if (state.step === 'decorate') renderBoothCanvas();
+        }
+
+        // --- EDIT TEKS TEMPLATE REAL-TIME ---
+        function renderTemplateTextFields() {
+            const container = document.getElementById('templateTextEditorFields');
+            const autoDateWrap = document.getElementById('autoDateWrapper');
+            if (!container) return;
+
+            if (state.templateId === 'boarding_pass') {
+                if (autoDateWrap) autoDateWrap.classList.add('hidden');
+                const t = state.templateTexts.boarding_pass;
+                container.innerHTML = `
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="text-[10px] font-bold text-blue-800 block mb-0.5">Judul Atas Kiri</label>
+                            <input type="text" value="${escapeHtml(t.topLeft)}" oninput="updateTemplateText('boarding_pass', 'topLeft', this.value)" class="w-full px-2.5 py-1.5 rounded-xl border border-sky-200 text-xs font-bold">
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold text-blue-800 block mb-0.5">Rute Atas & Bawah</label>
+                            <input type="text" value="${escapeHtml(t.route)}" oninput="updateTemplateText('boarding_pass', 'route', this.value)" class="w-full px-2.5 py-1.5 rounded-xl border border-sky-200 text-xs font-bold">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="text-[10px] font-bold text-blue-800 block mb-0.5">Kode Bandara Asal</label>
+                            <input type="text" maxlength="5" value="${escapeHtml(t.originCode)}" oninput="updateTemplateText('boarding_pass', 'originCode', this.value)" class="w-full px-2.5 py-1.5 rounded-xl border border-sky-200 text-xs font-extrabold uppercase">
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold text-blue-800 block mb-0.5">Kode Bandara Tujuan</label>
+                            <input type="text" maxlength="5" value="${escapeHtml(t.destCode)}" oninput="updateTemplateText('boarding_pass', 'destCode', this.value)" class="w-full px-2.5 py-1.5 rounded-xl border border-sky-200 text-xs font-extrabold uppercase">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <div>
+                            <label class="text-[10px] font-bold text-slate-600 block mb-0.5">Name</label>
+                            <input type="text" value="${escapeHtml(t.name)}" oninput="updateTemplateText('boarding_pass', 'name', this.value)" class="w-full px-2 py-1.5 rounded-xl border border-sky-200 text-xs font-semibold">
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold text-slate-600 block mb-0.5">Flight</label>
+                            <input type="text" value="${escapeHtml(t.flight)}" oninput="updateTemplateText('boarding_pass', 'flight', this.value)" class="w-full px-2 py-1.5 rounded-xl border border-sky-200 text-xs font-semibold">
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold text-slate-600 block mb-0.5">Departure</label>
+                            <input type="text" value="${escapeHtml(t.departure)}" oninput="updateTemplateText('boarding_pass', 'departure', this.value)" class="w-full px-2 py-1.5 rounded-xl border border-sky-200 text-xs font-semibold">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="text-[10px] font-bold text-slate-600 block mb-0.5">Gate</label>
+                            <input type="text" value="${escapeHtml(t.gate)}" oninput="updateTemplateText('boarding_pass', 'gate', this.value)" class="w-full px-2.5 py-1.5 rounded-xl border border-sky-200 text-xs font-semibold">
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold text-slate-600 block mb-0.5">Seat</label>
+                            <input type="text" value="${escapeHtml(t.seat)}" oninput="updateTemplateText('boarding_pass', 'seat', this.value)" class="w-full px-2.5 py-1.5 rounded-xl border border-sky-200 text-xs font-semibold">
+                        </div>
+                    </div>
+                `;
+            } else if (state.templateId === 'filmstrip') {
+                if (autoDateWrap) autoDateWrap.classList.add('hidden');
+                const t = state.templateTexts.filmstrip;
+                container.innerHTML = `
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="text-[10px] font-bold text-amber-800 block mb-0.5">Teks Kiri Atas</label>
+                            <input type="text" value="${escapeHtml(t.topLeft)}" oninput="updateTemplateText('filmstrip', 'topLeft', this.value)" class="w-full px-2.5 py-1.5 rounded-xl border border-sky-200 text-xs font-mono font-bold">
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold text-amber-800 block mb-0.5">Teks Kanan Atas</label>
+                            <input type="text" value="${escapeHtml(t.topRight)}" oninput="updateTemplateText('filmstrip', 'topRight', this.value)" class="w-full px-2.5 py-1.5 rounded-xl border border-sky-200 text-xs font-mono font-bold">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="text-[10px] font-bold text-slate-700 block mb-0.5">Judul Utama Bawah</label>
+                        <input type="text" value="${escapeHtml(t.bottomTitle)}" oninput="updateTemplateText('filmstrip', 'bottomTitle', this.value)" class="w-full px-2.5 py-1.5 rounded-xl border border-sky-200 text-xs font-bold">
+                    </div>
+                    <div>
+                        <label class="text-[10px] font-bold text-slate-700 block mb-0.5">Sub-teks Scene Bawah</label>
+                        <input type="text" value="${escapeHtml(t.bottomSub)}" oninput="updateTemplateText('filmstrip', 'bottomSub', this.value)" class="w-full px-2.5 py-1.5 rounded-xl border border-sky-200 text-xs font-mono font-bold">
+                    </div>
+                `;
+            } else {
+                if (autoDateWrap) autoDateWrap.classList.remove('hidden');
+                const t = state.templateTexts.standard;
+                container.innerHTML = `
+                    <div>
+                        <label class="text-[10px] font-bold text-blue-800 block mb-0.5">Judul Utama / Header</label>
+                        <input type="text" value="${escapeHtml(t.header)}" oninput="updateTemplateText('standard', 'header', this.value)" class="w-full px-3 py-1.5 rounded-xl border border-sky-200 text-xs font-bold">
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                            <label class="text-[10px] font-bold text-slate-600 block mb-0.5">Sub-judul / Tanggal & Kota</label>
+                            <input type="text" value="${escapeHtml(t.subtitle)}" oninput="updateTemplateText('standard', 'subtitle', this.value)" class="w-full px-3 py-1.5 rounded-xl border border-sky-200 text-xs font-semibold">
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold text-slate-600 block mb-0.5">Teks Bawah / Footer</label>
+                            <input type="text" value="${escapeHtml(t.footer)}" oninput="updateTemplateText('standard', 'footer', this.value)" class="w-full px-3 py-1.5 rounded-xl border border-sky-200 text-xs font-semibold">
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+        }
+
+        function updateTemplateText(group, field, val) {
+            if (state.templateTexts[group]) {
+                state.templateTexts[group][field] = val;
+                if (state.step === 'decorate') renderBoothCanvas();
+            }
+        }
+
+        function resetTemplateTexts() {
+            state.templateTexts = {
+                standard: {
+                    header: 'DUOBOOTH LDR • OUR STORY',
+                    subtitle: '24 DEC 2026 • LDR EDITION',
+                    footer: 'Made with 💙 • DuoBooth LDR'
+                },
+                boarding_pass: {
+                    topLeft: 'HAPPY ★ BIRTHDAY',
+                    route: 'INDONESIA ✈ EGYPT',
+                    originCode: 'IDN',
+                    destCode: 'EGP',
+                    name: 'PHOTO BOOTH',
+                    flight: 'LRN001',
+                    gate: '01',
+                    seat: '01L',
+                    departure: '24 DEC'
+                },
+                filmstrip: {
+                    topLeft: 'ROLL No. 07',
+                    topRight: 'ISO 400',
+                    bottomTitle: 'Still Frames',
+                    bottomSub: 'SCENE 01 - TAKE 04 - KEEP LOVING'
+                }
+            };
+            renderTemplateTextFields();
+            if (state.step === 'decorate') renderBoothCanvas();
+            showToast('Teks template berhasil dikembalikan ke default.');
+        }
+
+        function updateStripMetadata() {
+            const cb = document.getElementById('toggleShowDate');
+            state.showDate = cb ? cb.checked : true;
+            if (state.step === 'decorate') renderBoothCanvas();
+        }
+
+        // --- RENDER KANVAS PHOTOBOOTH RESOLUSI TINGGI ---
+        function fitCanvasText(ctx, text, maxWidth, baseFontSize, fontFamily, fontWeight = 'bold', isItalic = false) {
+            let size = baseFontSize;
+            const stylePrefix = `${isItalic ? 'italic ' : ''}${fontWeight} `;
+            ctx.font = `${stylePrefix}${size}px ${fontFamily}`;
+            while (ctx.measureText(text).width > maxWidth && size > 10) {
+                size -= 1;
+                ctx.font = `${stylePrefix}${size}px ${fontFamily}`;
+            }
+            return size;
+        }
+
+        function roundRectPath(ctx, x, y, w, h, r) {
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.lineTo(x + w - r, y);
+            ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+            ctx.lineTo(x + w, y + h - r);
+            ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+            ctx.lineTo(x + r, y + h);
+            ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+            ctx.lineTo(x, y + r);
+            ctx.quadraticCurveTo(x, y, x + r, y);
+            ctx.closePath();
+        }
+
+        function drawPhotoSlotOnCanvas(ctx, index, x, y, w, h, radius = 14) {
+            ctx.save();
+            roundRectPath(ctx, x, y, w, h, radius);
+            ctx.clip();
+
+            const img = loadedPhotoImages[index];
+            if (img) {
+                drawCoverImage(ctx, img, x, y, w, h, false);
+            } else {
+                ctx.fillStyle = '#E0F2FE';
+                ctx.fillRect(x, y, w, h);
+                ctx.fillStyle = '#60A5FA';
+                ctx.font = 'bold 24px "Plus Jakarta Sans", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(`Pose #${index + 1}`, x + w / 2, y + h / 2);
+            }
+            ctx.restore();
+        }
+
+        function renderBoothCanvas(hideSelectionBox = false) {
+            const canvas = document.getElementById('boothCanvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+
+            const isGrid = state.layout === 'grid4';
+            const totalSlots = getRequiredShotsCount();
+
+            // Dimensi Kanvas HD
+            const W = isGrid ? 900 : 600;
+            let H = 1780;
+            if (isGrid) H = 1040;
+            else if (totalSlots === 3) H = 1420;
+
+            canvas.width = W;
+            canvas.height = H;
+
+            if (state.templateId === 'boarding_pass') {
+                renderBoardingPassTemplate(ctx, W, H, totalSlots, isGrid);
+            } else if (state.templateId === 'filmstrip') {
+                renderFilmstripTemplate(ctx, W, H, totalSlots, isGrid);
+            } else {
+                renderStandardTemplate(ctx, W, H, totalSlots, isGrid);
+            }
+
+            // Gambar Semua Stiker di Atas Bingkai
+            drawAllStickers(ctx, hideSelectionBox);
+        }
+
+        function renderStandardTemplate(ctx, W, H, totalSlots, isGrid) {
+            const tpl = TEMPLATES.find(t => t.id === state.templateId) || {
+                bg: state.customColor,
+                border: '#93C5FD',
+                text: '#1E3A8A',
+                subText: '#3B82F6',
+                accent: '#60A5FA'
+            };
+
+            ctx.fillStyle = tpl.bg;
+            ctx.fillRect(0, 0, W, H);
+
+            // Bingkai luar lembut
+            ctx.strokeStyle = tpl.border;
+            ctx.lineWidth = 10;
+            ctx.strokeRect(14, 14, W - 28, H - 28);
+
+            // Header Teks
+            const stdTexts = state.templateTexts.standard;
+            const headerStr = stdTexts.header || 'DUOBOOTH LDR';
+            ctx.fillStyle = tpl.text;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            fitCanvasText(ctx, headerStr, W - 80, 34, '"Plus Jakarta Sans", sans-serif', '800');
+            ctx.fillText(headerStr, W / 2, 62);
+
+            let subStr = stdTexts.subtitle;
+            if (!subStr && state.showDate) {
+                subStr = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
+            }
+            if (subStr) {
+                ctx.fillStyle = tpl.subText;
+                fitCanvasText(ctx, subStr, W - 80, 20, '"Quicksand", sans-serif', '700');
+                ctx.fillText(subStr, W / 2, 102);
+            }
+
+            // Area Slot Foto
+            const topOffset = 135;
+            const bottomOffset = 120;
+            const padX = 42;
+            const gap = 24;
+
+            if (isGrid) {
+                const slotW = (W - padX * 2 - gap) / 2;
+                const slotH = (H - topOffset - bottomOffset - gap) / 2;
+                for (let i = 0; i < 4; i++) {
+                    const col = i % 2;
+                    const row = Math.floor(i / 2);
+                    const x = padX + col * (slotW + gap);
+                    const y = topOffset + row * (slotH + gap);
+                    drawPhotoSlotOnCanvas(ctx, i, x, y, slotW, slotH, 16);
+                }
+            } else {
+                const slotW = W - padX * 2;
+                const slotH = (H - topOffset - bottomOffset - gap * (totalSlots - 1)) / totalSlots;
+                for (let i = 0; i < totalSlots; i++) {
+                    const y = topOffset + i * (slotH + gap);
+                    drawPhotoSlotOnCanvas(ctx, i, padX, y, slotW, slotH, 16);
+                }
+            }
+
+            // Footer Teks
+            const footerStr = stdTexts.footer || '';
+            if (footerStr) {
+                ctx.fillStyle = tpl.text;
+                fitCanvasText(ctx, footerStr, W - 80, 22, '"Quicksand", sans-serif', '700');
+                ctx.fillText(footerStr, W / 2, H - 56);
+            }
+        }
+
+        function renderBoardingPassTemplate(ctx, W, H, totalSlots, isGrid) {
+            const bp = state.templateTexts.boarding_pass;
+
+            // Latar kertas putih kebiruan dengan pola grid
+            ctx.fillStyle = '#F8FAFC';
+            ctx.fillRect(0, 0, W, H);
+            ctx.strokeStyle = '#E2E8F0';
+            ctx.lineWidth = 1.5;
+            const gridSize = 36;
+            for (let gx = 0; gx < W; gx += gridSize) {
+                ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+            }
+            for (let gy = 0; gy < H; gy += gridSize) {
+                ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+            }
+
+            // Header Putih Tipis Atas (HAPPY ★ BIRTHDAY | INDONESIA ✈ EGYPT)
+            ctx.fillStyle = '#0B3B7A';
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'left';
+            fitCanvasText(ctx, bp.topLeft, W * 0.48, 25, '"Plus Jakarta Sans", sans-serif', '800');
+            ctx.fillText(bp.topLeft, 34, 34);
+
+            ctx.textAlign = 'right';
+            fitCanvasText(ctx, bp.route, W * 0.44, 17, '"Plus Jakarta Sans", sans-serif', '700');
+            ctx.fillText(bp.route, W - 34, 34);
+
+            // Blok Biru Navy Boarding Pass
+            const headerBoxY = 62;
+            const headerBoxH = 215;
+            ctx.save();
+            roundRectPath(ctx, 18, headerBoxY, W - 36, headerBoxH, 22);
+            ctx.fillStyle = '#0B3B7A';
+            ctx.fill();
+            ctx.restore();
+
+            // Kode Bandara Asal & Tujuan (IDN ✈ EGP)
+            ctx.fillStyle = '#FFFFFF';
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'left';
+            fitCanvasText(ctx, bp.originCode, W * 0.34, 64, '"Courier Prime", monospace', '700');
+            ctx.fillText(bp.originCode, 46, headerBoxY + 62);
+
+            ctx.textAlign = 'center';
+            ctx.font = '44px sans-serif';
+            ctx.fillText('✈', W / 2, headerBoxY + 62);
+
+            ctx.textAlign = 'right';
+            fitCanvasText(ctx, bp.destCode, W * 0.34, 64, '"Courier Prime", monospace', '700');
+            ctx.fillText(bp.destCode, W - 46, headerBoxY + 62);
+
+            // Kolom Detail Tiket (NAME, FLIGHT, GATE, SEAT, DEPARTURE)
+            const cols = [
+                { label: 'NAME', val: bp.name, x: 46 },
+                { label: 'FLIGHT', val: bp.flight, x: W * 0.28 },
+                { label: 'GATE', val: bp.gate, x: W * 0.48 },
+                { label: 'SEAT', val: bp.seat, x: W * 0.62 },
+                { label: 'DEPARTURE', val: bp.departure, x: W * 0.76 }
+            ];
+            ctx.textAlign = 'left';
+            cols.forEach(c => {
+                ctx.fillStyle = '#93C5FD';
+                ctx.font = 'bold 13px "Plus Jakarta Sans", sans-serif';
+                ctx.fillText(c.label, c.x, headerBoxY + 132);
+
+                ctx.fillStyle = '#FFFFFF';
+                fitCanvasText(ctx, c.val, W * 0.21, 18, '"Plus Jakarta Sans", sans-serif', '700');
+                ctx.fillText(c.val, c.x, headerBoxY + 162);
+            });
+
+            // Area Slot Foto dengan Bingkai Biru Pastel
+            const topOffset = 310;
+            const bottomOffset = 205;
+            const padX = 56;
+            const gap = 26;
+
+            if (isGrid) {
+                const slotW = (W - padX * 2 - gap) / 2;
+                const slotH = (H - topOffset - bottomOffset - gap) / 2;
+                for (let i = 0; i < 4; i++) {
+                    const col = i % 2;
+                    const row = Math.floor(i / 2);
+                    const x = padX + col * (slotW + gap);
+                    const y = topOffset + row * (slotH + gap);
+                    drawPhotoSlotOnCanvas(ctx, i, x, y, slotW, slotH, 16);
+                    ctx.strokeStyle = '#93C5FD';
+                    ctx.lineWidth = 6;
+                    roundRectPath(ctx, x, y, slotW, slotH, 16);
+                    ctx.stroke();
+                }
+            } else {
+                const slotW = W - padX * 2;
+                const slotH = (H - topOffset - bottomOffset - gap * (totalSlots - 1)) / totalSlots;
+                for (let i = 0; i < totalSlots; i++) {
+                    const y = topOffset + i * (slotH + gap);
+                    drawPhotoSlotOnCanvas(ctx, i, padX, y, slotW, slotH, 16);
+                    ctx.strokeStyle = '#93C5FD';
+                    ctx.lineWidth = 6;
+                    roundRectPath(ctx, padX, y, slotW, slotH, 16);
+                    ctx.stroke();
+                }
+            }
+
+            // Dekorasi Bintang & Pita Biru Pastel di Pinggir Foto
+            ctx.save();
+            ctx.font = '56px sans-serif';
+            ctx.fillText('🩵', 32, topOffset + 12);
+            ctx.fillText('🎀', 26, topOffset + (H - topOffset - bottomOffset) * 0.65);
+            ctx.fillText('🎫', W - 78, topOffset + (H - topOffset - bottomOffset) * 0.36);
+            ctx.restore();
+
+            // Footer Rute & Barcode
+            const footerY = H - 165;
+            ctx.fillStyle = '#0B3B7A';
+            ctx.textAlign = 'center';
+            fitCanvasText(ctx, bp.route, W - 120, 22, '"Plus Jakarta Sans", sans-serif', '800');
+            ctx.fillText(bp.route, W / 2, footerY);
+
+            // Gambar Barcode Garis Vertikal
+            const barStartX = W * 0.16;
+            const barWidth = W * 0.68;
+            const barY = footerY + 24;
+            const barH = 82;
+            const pattern = [4, 2, 6, 2, 3, 5, 2, 4, 2, 2, 6, 3, 2, 5, 4, 2, 3, 6, 2, 4, 3, 2, 5, 2, 4, 6, 2, 3, 4, 2, 5, 3];
+            let curX = barStartX;
+            let idx = 0;
+            ctx.fillStyle = '#0F172A';
+            while (curX < barStartX + barWidth) {
+                const bw = pattern[idx % pattern.length];
+                if (idx % 2 === 0) {
+                    ctx.fillRect(curX, barY, Math.min(bw, barStartX + barWidth - curX), barH);
+                }
+                curX += bw + 2;
+                idx++;
+            }
+
+            // Awan Pastel Lembut di Dasar Tiket
+            ctx.fillStyle = 'rgba(186, 230, 253, 0.72)';
+            for (let cx = 20; cx <= W; cx += 85) {
+                ctx.beginPath();
+                ctx.arc(cx, H + 8, 56, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function renderFilmstripTemplate(ctx, W, H, totalSlots, isGrid) {
+            const fs = state.templateTexts.filmstrip;
+
+            // Latar Hitam Film Analog
+            ctx.fillStyle = '#141210';
+            ctx.fillRect(0, 0, W, H);
+
+            // Lubang Sprocket Kiri & Kanan
+            ctx.fillStyle = '#EAE4DA';
+            const holeW = 22;
+            const holeH = 26;
+            for (let hy = 24; hy < H - 20; hy += 54) {
+                roundRectPath(ctx, 18, hy, holeW, holeH, 5);
+                ctx.fill();
+                roundRectPath(ctx, W - 18 - holeW, hy, holeW, holeH, 5);
+                ctx.fill();
+            }
+
+            // Header ROLL No. 07 & ISO 400
+            ctx.fillStyle = '#E5D5B7';
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'left';
+            fitCanvasText(ctx, fs.topLeft, W * 0.42, 20, '"Courier Prime", monospace', '700');
+            ctx.fillText(fs.topLeft, 66, 38);
+
+            ctx.textAlign = 'right';
+            fitCanvasText(ctx, fs.topRight, W * 0.42, 20, '"Courier Prime", monospace', '700');
+            ctx.fillText(fs.topRight, W - 66, 38);
+
+            // Slot Foto dengan Penomoran 01, 02, 03, 04
+            const topOffset = 82;
+            const bottomOffset = 155;
+            const padX = 66;
+            const gap = 36;
+
+            if (isGrid) {
+                const slotW = (W - padX * 2 - gap) / 2;
+                const slotH = (H - topOffset - bottomOffset - gap) / 2;
+                for (let i = 0; i < 4; i++) {
+                    const col = i % 2;
+                    const row = Math.floor(i / 2);
+                    const x = padX + col * (slotW + gap);
+                    const y = topOffset + row * (slotH + gap);
+
+                    ctx.fillStyle = '#E5D5B7';
+                    ctx.font = 'bold 16px "Courier Prime", monospace';
+                    ctx.textAlign = 'left';
+                    ctx.fillText(`0${i + 1}`, x, y - 12);
+
+                    drawPhotoSlotOnCanvas(ctx, i, x, y, slotW, slotH, 4);
+                }
+            } else {
+                const slotW = W - padX * 2;
+                const slotH = (H - topOffset - bottomOffset - gap * (totalSlots - 1)) / totalSlots;
+                for (let i = 0; i < totalSlots; i++) {
+                    const y = topOffset + i * (slotH + gap);
+
+                    ctx.fillStyle = '#E5D5B7';
+                    ctx.font = 'bold 16px "Courier Prime", monospace';
+                    ctx.textAlign = 'left';
+                    ctx.fillText(`0${i + 1}`, padX, y - 12);
+
+                    drawPhotoSlotOnCanvas(ctx, i, padX, y, slotW, slotH, 4);
+                }
+            }
+
+            // Footer Serif "Still Frames" & "SCENE 01 - TAKE 04 - KEEP LOVING"
+            ctx.fillStyle = '#F5EFE6';
+            ctx.textAlign = 'center';
+            fitCanvasText(ctx, fs.bottomTitle, W - 140, 52, 'Georgia, serif', 'normal', true);
+            ctx.fillText(fs.bottomTitle, W / 2, H - 92);
+
+            ctx.fillStyle = '#D6C7B2';
+            fitCanvasText(ctx, fs.bottomSub, W - 140, 17, '"Courier Prime", monospace', '700');
+            ctx.fillText(fs.bottomSub, W / 2, H - 44);
+        }
+
+        // --- STIKER & EDITOR INTERAKTIF ---
+        function renderStickerCategories() {
+            const container = document.getElementById('stickerCategoryTabs');
+            if (!container) return;
+            container.innerHTML = STICKER_CATEGORIES.map(cat => `
+                <button onclick="selectStickerCategory('${cat.id}')"
+                    class="px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${state.activeStickerCategory === cat.id ? 'bg-blue-500 text-white shadow-sm' : 'bg-sky-50 text-slate-700 hover:bg-sky-100'}">
+                    ${cat.name}
+                </button>
+            `).join('');
+        }
+
+        function selectStickerCategory(catId) {
+            state.activeStickerCategory = catId;
+            renderStickerCategories();
+            renderStickerItems();
+        }
+
+        function renderStickerItems() {
+            const container = document.getElementById('stickerItemsGrid');
+            if (!container) return;
+            const items = STICKER_ITEMS[state.activeStickerCategory] || [];
+            container.innerHTML = items.map(item => {
+                if (item.startsWith('prop:')) {
+                    const propId = item.replace('prop:', '');
+                    const propInfo = CUSTOM_PROPS.find(p => p.id === propId);
+                    return `
+                        <button onclick="addPropSticker('${propId}')" title="${propInfo ? propInfo.label : ''}"
+                            class="btn-bounce aspect-square rounded-2xl bg-white hover:bg-sky-100 border-2 border-sky-200 p-1.5 flex items-center justify-center shadow-sm">
+                            ${getPropPreviewSVG(propId)}
+                        </button>
+                    `;
+                }
+                return `
+                    <button onclick="addEmojiSticker('${item}')"
+                        class="btn-bounce aspect-square rounded-2xl bg-sky-50/80 hover:bg-sky-100 border border-sky-200/80 text-2xl flex items-center justify-center">
+                        ${item}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function getPropPreviewSVG(propId) {
+            switch (propId) {
+                case 'prop_blue_beanie':
+                    return `<svg viewBox="0 0 120 100" class="w-full h-full"><path d="M16 62 L12 22 L42 32 Q60 26 78 32 L108 22 L104 62 Z" fill="#92C1E9" stroke="#1E293B" stroke-width="4" stroke-linejoin="round"/><rect x="10" y="56" width="100" height="24" rx="10" fill="#92C1E9" stroke="#1E293B" stroke-width="4"/><line x1="28" y1="60" x2="28" y2="76" stroke="#1E293B" stroke-width="3.5" stroke-linecap="round"/><line x1="48" y1="60" x2="48" y2="76" stroke="#1E293B" stroke-width="3.5" stroke-linecap="round"/><line x1="72" y1="60" x2="72" y2="76" stroke="#1E293B" stroke-width="3.5" stroke-linecap="round"/><line x1="92" y1="60" x2="92" y2="76" stroke="#1E293B" stroke-width="3.5" stroke-linecap="round"/><line x1="36" y1="45" x2="46" y2="43" stroke="#1E293B" stroke-width="4" stroke-linecap="round"/><line x1="74" y1="43" x2="84" y2="45" stroke="#1E293B" stroke-width="4" stroke-linecap="round"/><path d="M53 47 Q56.5 52 60 47 Q63.5 52 67 47" fill="none" stroke="#1E293B" stroke-width="3.5" stroke-linecap="round"/></svg>`;
+                case 'prop_blue_dino':
+                    return `<svg viewBox="0 0 120 110" class="w-full h-full"><circle cx="72" cy="14" r="8" fill="#A5C8FF"/><circle cx="92" cy="24" r="8" fill="#A5C8FF"/><circle cx="100" cy="42" r="8" fill="#A5C8FF"/><path d="M22 36 Q18 22 36 22 Q68 12 92 34 Q102 52 86 64 Q76 44 42 42 Q22 44 22 36 Z" fill="#A5C8FF"/><polygon points="46,42 52,50 58,42" fill="#FEF9C3"/><polygon points="62,43 68,52 74,45" fill="#FEF9C3"/><circle cx="52" cy="28" r="4" fill="#FFF"/><circle cx="52" cy="28" r="2.2" fill="#1E293B"/><circle cx="72" cy="34" r="4" fill="#FFF"/><circle cx="72" cy="34" r="2.2" fill="#1E293B"/><ellipse cx="28" cy="84" rx="12" ry="15" fill="#A5C8FF"/><ellipse cx="90" cy="88" rx="12" ry="15" fill="#A5C8FF"/></svg>`;
+                case 'prop_pink_cat':
+                    return `<svg viewBox="0 0 120 100" class="w-full h-full"><path d="M16 74 L22 32 L50 50" fill="none" stroke="#F8B4B4" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M28 62 L38 56 L30 50 L40 45" fill="none" stroke="#C08484" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M104 74 L98 32 L70 50" fill="none" stroke="#F8B4B4" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M92 62 L82 56 L90 50 L80 45" fill="none" stroke="#C08484" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+                case 'prop_green_frog':
+                    return `<svg viewBox="0 0 120 100" class="w-full h-full"><path d="M18 76 Q60 36 102 76" fill="none" stroke="#A3C585" stroke-width="14" stroke-linecap="round"/><circle cx="42" cy="40" r="14" fill="#A3C585"/><circle cx="42" cy="40" r="8" fill="#FFF"/><circle cx="44" cy="40" r="4.5" fill="#1E293B"/><circle cx="78" cy="40" r="14" fill="#A3C585"/><circle cx="78" cy="40" r="8" fill="#FFF"/><circle cx="80" cy="40" r="4.5" fill="#1E293B"/><ellipse cx="32" cy="58" rx="5" ry="3" fill="#F4B6C2"/><ellipse cx="88" cy="58" rx="5" ry="3" fill="#F4B6C2"/></svg>`;
+                case 'prop_brown_bear':
+                    return `<svg viewBox="0 0 120 100" class="w-full h-full"><path d="M22 82 Q22 40 60 40 Q98 40 98 82" fill="none" stroke="#C68B6B" stroke-width="13" stroke-linecap="round"/><circle cx="30" cy="34" r="16" fill="#C68B6B"/><circle cx="30" cy="34" r="8" fill="#9A5B3C"/><circle cx="90" cy="34" r="16" fill="#C68B6B"/><circle cx="90" cy="34" r="8" fill="#9A5B3C"/></svg>`;
+                case 'prop_pink_bunny':
+                    return `<svg viewBox="0 0 120 100" class="w-full h-full"><path d="M22 82 Q60 48 98 82" fill="none" stroke="#F6C1C7" stroke-width="13" stroke-linecap="round"/><ellipse cx="38" cy="38" rx="11" ry="22" transform="rotate(-12 38 38)" fill="#F6C1C7"/><ellipse cx="38" cy="38" rx="5" ry="13" transform="rotate(-12 38 38)" fill="#F29CA6"/><ellipse cx="82" cy="38" rx="11" ry="22" transform="rotate(12 82 38)" fill="#F6C1C7"/><ellipse cx="82" cy="38" rx="5" ry="13" transform="rotate(12 82 38)" fill="#F29CA6"/></svg>`;
+                default:
+                    return '🎀';
+            }
+        }
+
+        function addPropSticker(propId) {
+            const canvas = document.getElementById('boothCanvas');
+            const newSticker = {
+                id: 'prop_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                type: 'prop',
+                content: propId,
+                x: (canvas ? canvas.width : 600) / 2,
+                y: (canvas ? canvas.height : 1200) * 0.28,
+                scale: 1.15,
+                rotation: 0
+            };
+            state.stickers.push(newSticker);
+            state.selectedStickerId = newSticker.id;
+            updateSelectedStickerToolbar();
+            renderBoothCanvas();
+        }
+
+        function drawCustomPropOnCanvas(ctx, propId) {
+            ctx.save();
+            switch (propId) {
+                case 'prop_blue_beanie': {
+                    // Topi rajut kucing biru pastel dengan wajah mengantuk (- w -)
+                    ctx.fillStyle = '#92C1E9';
+                    ctx.strokeStyle = '#1E293B';
+                    ctx.lineWidth = 4.5;
+                    ctx.lineJoin = 'round';
+                    ctx.lineCap = 'round';
+
+                    // Badan topi & kuping kucing
+                    ctx.beginPath();
+                    ctx.moveTo(-68, 12);
+                    ctx.lineTo(-74, -44);
+                    ctx.lineTo(-28, -28);
+                    ctx.quadraticCurveTo(0, -36, 28, -28);
+                    ctx.lineTo(74, -44);
+                    ctx.lineTo(68, 12);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // Lipatan rajut bawah topi
+                    roundRectPath(ctx, -76, 4, 152, 34, 14);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // Garis rajutan vertikal
+                    [-52, -26, 0, 26, 52].forEach(lx => {
+                        ctx.beginPath();
+                        ctx.moveTo(lx, 10);
+                        ctx.lineTo(lx, 32);
+                        ctx.stroke();
+                    });
+
+                    // Mata (- -) & mulut (w)
+                    ctx.beginPath();
+                    ctx.moveTo(-36, -10);
+                    ctx.lineTo(-20, -13);
+                    ctx.moveTo(20, -13);
+                    ctx.lineTo(36, -10);
+                    ctx.stroke();
+
+                    ctx.beginPath();
+                    ctx.arc(-5, -5, 5, 0, Math.PI, false);
+                    ctx.arc(5, -5, 5, 0, Math.PI, false);
+                    ctx.stroke();
+                    break;
+                }
+
+                case 'prop_blue_dino': {
+                    // Topi Dino Biru + Sepasang Cakar Lucu di Bawah
+                    ctx.fillStyle = '#A5C8FF';
+                    // Duri punggung dino
+                    [
+                        { x: 24, y: -64, r: 12 },
+                        { x: 48, y: -48, r: 12 },
+                        { x: 60, y: -26, r: 12 },
+                        { x: 56, y: -4, r: 11 }
+                    ].forEach(sp => {
+                        ctx.beginPath();
+                        ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+                        ctx.fill();
+                    });
+
+                    // Kepala hood dino
+                    ctx.beginPath();
+                    ctx.moveTo(-48, -32);
+                    ctx.quadraticCurveTo(-56, -54, -26, -52);
+                    ctx.quadraticCurveTo(18, -68, 50, -36);
+                    ctx.quadraticCurveTo(64, -10, 42, 10);
+                    ctx.quadraticCurveTo(28, -22, -20, -24);
+                    ctx.quadraticCurveTo(-48, -22, -48, -32);
+                    ctx.fill();
+
+                    // Gigi putih dino
+                    ctx.fillStyle = '#FEF9C3';
+                    [[-16, -24], [0, -22], [16, -18]].forEach(([tx, ty]) => {
+                        ctx.beginPath();
+                        ctx.moveTo(tx - 7, ty);
+                        ctx.lineTo(tx, ty + 11);
+                        ctx.lineTo(tx + 7, ty + 1);
+                        ctx.closePath();
+                        ctx.fill();
+                    });
+
+                    // Mata & pipi merona
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.beginPath(); ctx.ellipse(-6, -42, 6, 8, 0, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.ellipse(22, -34, 6, 8, 0, 0, Math.PI * 2); ctx.fill();
+                    ctx.fillStyle = '#1E293B';
+                    ctx.beginPath(); ctx.ellipse(-7, -42, 3.5, 5, 0, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.ellipse(21, -34, 3.5, 5, 0, 0, Math.PI * 2); ctx.fill();
+
+                    ctx.strokeStyle = '#F48FB1';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath(); ctx.moveTo(-26, -36); ctx.lineTo(-20, -32); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(36, -24); ctx.lineTo(42, -20); ctx.stroke();
+
+                    // Sepasang cakar dino biru di bawah
+                    [
+                        { cx: -62, cy: 62 },
+                        { cx: 56, cy: 68 }
+                    ].forEach(paw => {
+                        ctx.fillStyle = '#A5C8FF';
+                        ctx.beginPath();
+                        ctx.ellipse(paw.cx, paw.cy, 18, 22, 0.1, 0, Math.PI * 2);
+                        ctx.fill();
+
+                        // 3 kuku putih kecil
+                        ctx.fillStyle = '#FEFCE8';
+                        [-8, 0, 8].forEach(ox => {
+                            ctx.beginPath();
+                            ctx.moveTo(paw.cx + ox - 3, paw.cy + 19);
+                            ctx.lineTo(paw.cx + ox, paw.cy + 27);
+                            ctx.lineTo(paw.cx + ox + 3, paw.cy + 19);
+                            ctx.closePath();
+                            ctx.fill();
+                        });
+                    });
+                    break;
+                }
+
+                case 'prop_pink_cat': {
+                    // Telinga kucing sketsa kuas pink lembut
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+
+                    // Telinga kiri
+                    ctx.strokeStyle = '#F8B4B4';
+                    ctx.lineWidth = 11;
+                    ctx.beginPath();
+                    ctx.moveTo(-74, 28);
+                    ctx.lineTo(-66, -34);
+                    ctx.lineTo(-22, -8);
+                    ctx.stroke();
+
+                    ctx.strokeStyle = '#C48B8B';
+                    ctx.lineWidth = 7;
+                    ctx.beginPath();
+                    ctx.moveTo(-54, 12);
+                    ctx.lineTo(-38, 4);
+                    ctx.lineTo(-52, -4);
+                    ctx.lineTo(-36, -12);
+                    ctx.stroke();
+
+                    // Telinga kanan
+                    ctx.strokeStyle = '#F8B4B4';
+                    ctx.lineWidth = 11;
+                    ctx.beginPath();
+                    ctx.moveTo(74, 28);
+                    ctx.lineTo(66, -34);
+                    ctx.lineTo(22, -8);
+                    ctx.stroke();
+
+                    ctx.strokeStyle = '#C48B8B';
+                    ctx.lineWidth = 7;
+                    ctx.beginPath();
+                    ctx.moveTo(54, 12);
+                    ctx.lineTo(38, 4);
+                    ctx.lineTo(52, -4);
+                    ctx.lineTo(36, -12);
+                    ctx.stroke();
+                    break;
+                }
+
+                case 'prop_green_frog': {
+                    // Bando kodok hijau pastel dengan dua mata bulat di atas
+                    ctx.strokeStyle = '#A3C585';
+                    ctx.lineWidth = 18;
+                    ctx.lineCap = 'round';
+                    ctx.beginPath();
+                    ctx.arc(0, 48, 66, Math.PI * 1.16, Math.PI * 1.84);
+                    ctx.stroke();
+
+                    // Dua mata kodok menonjol
+                    [-26, 26].forEach(ex => {
+                        ctx.fillStyle = '#A3C585';
+                        ctx.beginPath(); ctx.arc(ex, -24, 19, 0, Math.PI * 2); ctx.fill();
+                        ctx.fillStyle = '#FFFFFF';
+                        ctx.beginPath(); ctx.arc(ex, -24, 11.5, 0, Math.PI * 2); ctx.fill();
+                        ctx.fillStyle = '#1E293B';
+                        ctx.beginPath(); ctx.arc(ex + 2, -23, 6.5, 0, Math.PI * 2); ctx.fill();
+                        ctx.fillStyle = '#FFFFFF';
+                        ctx.beginPath(); ctx.arc(ex + 4, -25, 2.2, 0, Math.PI * 2); ctx.fill();
+                    });
+
+                    // Lubang hidung & blush pipi
+                    ctx.fillStyle = '#1E293B';
+                    ctx.beginPath(); ctx.ellipse(-4, -14, 2, 4, -0.2, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.ellipse(4, -14, 2, 4, 0.2, 0, Math.PI * 2); ctx.fill();
+
+                    ctx.fillStyle = '#F4B6C2';
+                    ctx.beginPath(); ctx.ellipse(-42, -2, 8, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.ellipse(42, -2, 8, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+                    break;
+                }
+
+                case 'prop_brown_bear': {
+                    // Bando beruang cokelat berbulu lembut (fluffy)
+                    ctx.fillStyle = '#C68B6B';
+                    // Lengkungan bando berbulu
+                    for (let a = Math.PI; a <= Math.PI * 2; a += 0.09) {
+                        const bx = Math.cos(a) * 60;
+                        const by = Math.sin(a) * 48 + 32;
+                        ctx.beginPath();
+                        ctx.arc(bx, by, 12, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                    // Tangkai bawah kiri-kanan
+                    [28, 42, 54].forEach(ty => {
+                        ctx.beginPath(); ctx.arc(-60, ty, 11, 0, Math.PI * 2); ctx.fill();
+                        ctx.beginPath(); ctx.arc(60, ty, 11, 0, Math.PI * 2); ctx.fill();
+                    });
+
+                    // Kuping beruang fluffy kiri & kanan
+                    [-48, 48].forEach(earX => {
+                        ctx.fillStyle = '#C68B6B';
+                        ctx.beginPath(); ctx.arc(earX, -26, 24, 0, Math.PI * 2); ctx.fill();
+                        for (let ea = 0; ea < Math.PI * 2; ea += 0.45) {
+                            ctx.beginPath();
+                            ctx.arc(earX + Math.cos(ea) * 21, -26 + Math.sin(ea) * 21, 7, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                        // Bagian dalam kuping cokelat tua
+                        ctx.fillStyle = '#9A5B3C';
+                        ctx.beginPath(); ctx.arc(earX, -25, 11, 0, Math.PI * 2); ctx.fill();
+                    });
+                    break;
+                }
+
+                case 'prop_pink_bunny': {
+                    // Bando kelinci pink pastel berlekuk awan
+                    ctx.fillStyle = '#F6C1C7';
+                    for (let a = Math.PI * 1.05; a <= Math.PI * 1.95; a += 0.13) {
+                        const bx = Math.cos(a) * 62;
+                        const by = Math.sin(a) * 44 + 34;
+                        ctx.beginPath();
+                        ctx.arc(bx, by, 12, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+
+                    // Telinga kelinci kiri & kanan
+                    [
+                        { x: -34, rot: -0.18 },
+                        { x: 34, rot: 0.18 }
+                    ].forEach(ear => {
+                        ctx.save();
+                        ctx.translate(ear.x, -26);
+                        ctx.rotate(ear.rot);
+
+                        ctx.fillStyle = '#F6C1C7';
+                        ctx.beginPath();
+                        ctx.ellipse(0, 0, 17, 34, 0, 0, Math.PI * 2);
+                        ctx.fill();
+
+                        // Lekukan bulu pinggir telinga
+                        for (let yOff = -24; yOff <= 20; yOff += 11) {
+                            ctx.beginPath(); ctx.arc(-13, yOff, 7, 0, Math.PI * 2); ctx.fill();
+                            ctx.beginPath(); ctx.arc(13, yOff, 7, 0, Math.PI * 2); ctx.fill();
+                        }
+
+                        // Dalam telinga pink lebih cerah
+                        ctx.fillStyle = '#F29CA6';
+                        ctx.beginPath();
+                        ctx.ellipse(0, 2, 7.5, 20, 0, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.restore();
+                    });
+                    break;
+                }
+            }
+            ctx.restore();
+        }
+
+        function drawAllStickers(ctx, hideSelectionBox) {
+            state.stickers.forEach(stk => {
+                ctx.save();
+                ctx.translate(stk.x, stk.y);
+                ctx.rotate((stk.rotation * Math.PI) / 180);
+                ctx.scale(stk.scale, stk.scale);
+
+                let boxW = 90;
+                let boxH = 90;
+
+                if (stk.type === 'emoji') {
+                    ctx.font = '82px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(stk.content, 0, 4);
+                } else if (stk.type === 'prop') {
+                    boxW = 165;
+                    boxH = 140;
+                    drawCustomPropOnCanvas(ctx, stk.content);
+                } else {
+                    ctx.font = '800 32px "Plus Jakarta Sans", sans-serif';
+                    const metrics = ctx.measureText(stk.content);
+                    boxW = metrics.width + 36;
+                    boxH = 54;
+
+                    roundRectPath(ctx, -boxW / 2, -boxH / 2, boxW, boxH, 16);
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.fill();
+                    ctx.lineWidth = 3;
+                    ctx.strokeStyle = stk.color || '#3B82F6';
+                    ctx.stroke();
+
+                    ctx.fillStyle = stk.color || '#3B82F6';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(stk.content, 0, 2);
+                }
+
+                if (!hideSelectionBox && stk.id === state.selectedStickerId) {
+                    ctx.strokeStyle = '#3B82F6';
+                    ctx.lineWidth = 3;
+                    ctx.setLineDash([6, 4]);
+                    ctx.strokeRect(-boxW / 2 - 6, -boxH / 2 - 6, boxW + 12, boxH + 12);
+                }
+
+                ctx.restore();
+            });
+        }
+
+        function updateSelectedStickerToolbar() {
+            const bar = document.getElementById('selectedStickerControls');
+            if (!bar) return;
+            if (state.selectedStickerId) {
+                bar.classList.remove('hidden');
+            } else {
+                bar.classList.add('hidden');
+            }
+        }
+
+        function modifySelectedSticker(prop, delta) {
+            const stk = state.stickers.find(s => s.id === state.selectedStickerId);
+            if (!stk) return;
+            if (prop === 'scale') {
+                stk.scale = Math.max(0.35, Math.min(3.5, stk.scale + delta));
+            } else if (prop === 'rotate') {
+                stk.rotation = (stk.rotation + delta) % 360;
+            }
+            renderBoothCanvas();
+        }
+
+        function deleteSelectedSticker() {
+            if (!state.selectedStickerId) return;
+            state.stickers = state.stickers.filter(s => s.id !== state.selectedStickerId);
+            state.selectedStickerId = null;
+            updateSelectedStickerToolbar();
+            renderBoothCanvas();
+        }
+
+        function clearAllStickers() {
+            state.stickers = [];
+            state.selectedStickerId = null;
+            updateSelectedStickerToolbar();
+            renderBoothCanvas();
+            showToast('Semua stiker dibersihkan.');
+        }
+
+        // --- DRAG & TOUCH STIKER PADA KANVAS ---
+        function setupCanvasInteractions() {
+            const canvas = document.getElementById('boothCanvas');
+            if (!canvas) return;
+
+            let isDragging = false;
+            let dragOffsetX = 0;
+            let dragOffsetY = 0;
+
+            function getCanvasCoords(clientX, clientY) {
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / rect.width;
+                const scaleY = canvas.height / rect.height;
+                return {
+                    x: (clientX - rect.left) * scaleX,
+                    y: (clientY - rect.top) * scaleY
+                };
+            }
+
+            function handlePointerDown(clientX, clientY) {
+                const pos = getCanvasCoords(clientX, clientY);
+                let found = null;
+                for (let i = state.stickers.length - 1; i >= 0; i--) {
+                    const s = state.stickers[i];
+                    const hitRadius = 65 * s.scale;
+                    if (Math.abs(pos.x - s.x) <= hitRadius && Math.abs(pos.y - s.y) <= hitRadius) {
+                        found = s;
+                        break;
+                    }
+                }
+
+                if (found) {
+                    state.selectedStickerId = found.id;
+                    isDragging = true;
+                    dragOffsetX = pos.x - found.x;
+                    dragOffsetY = pos.y - found.y;
+                } else {
+                    state.selectedStickerId = null;
+                }
+                updateSelectedStickerToolbar();
+                renderBoothCanvas();
+            }
+
+            function handlePointerMove(clientX, clientY) {
+                if (!isDragging || !state.selectedStickerId) return;
+                const stk = state.stickers.find(s => s.id === state.selectedStickerId);
+                if (!stk) return;
+                const pos = getCanvasCoords(clientX, clientY);
+                stk.x = pos.x - dragOffsetX;
+                stk.y = pos.y - dragOffsetY;
+                renderBoothCanvas();
+            }
+
+            function handlePointerUp() {
+                isDragging = false;
+            }
+
+            // Mouse Events
+            canvas.addEventListener('mousedown', (e) => handlePointerDown(e.clientX, e.clientY));
+            window.addEventListener('mousemove', (e) => handlePointerMove(e.clientX, e.clientY));
+            window.addEventListener('mouseup', handlePointerUp);
+
+            // Touch Events (HP / Tablet)
+            canvas.addEventListener('touchstart', (e) => {
+                if (e.touches.length === 1) {
+                    e.preventDefault();
+                    handlePointerDown(e.touches[0].clientX, e.touches[0].clientY);
+                }
+            }, { passive: false });
+
+            canvas.addEventListener('touchmove', (e) => {
+                if (isDragging && e.touches.length === 1) {
+                    e.preventDefault();
+                    handlePointerMove(e.touches[0].clientX, e.touches[0].clientY);
+                }
+            }, { passive: false });
+
+            canvas.addEventListener('touchend', handlePointerUp);
+        }
+
+        // --- UNDUH HASIL PNG HD ---
+        function downloadHighResPNG() {
+            const canvas = document.getElementById('boothCanvas');
+            if (!canvas) return;
+            // Render ulang tanpa kotak seleksi stiker sebelum mengunduh
+            renderBoothCanvas(true);
+            try {
+                const link = document.createElement('a');
+                link.download = `DuoBooth-LDR-${Date.now()}.png`;
+                link.href = canvas.toDataURL('image/png', 1.0);
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                showToast('Foto photobooth HD berhasil diunduh!', 'success');
+            } catch (err) {
+                showToast('Gagal mengunduh gambar.', 'error');
+            }
+            renderBoothCanvas(false);
+        }
+    </script>
+</body>
+</html>
