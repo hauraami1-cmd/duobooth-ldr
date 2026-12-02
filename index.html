@@ -211,6 +211,7 @@
                     <!-- Status Koneksi Partner saat Mode LDR -->
                     <div id="ldrQuickStatus" class="flex items-center justify-between sm:justify-end gap-2 px-3 py-1.5 rounded-2xl bg-blue-50 border border-sky-200 text-xs">
                         <span id="ldrBadgeText" class="font-semibold text-blue-800 truncate max-w-[170px]">Partner belum masuk</span>
+                        <button id="btnRetryPeer" onclick="retryLastPartnerCall()" class="hidden px-2 py-0.5 rounded-lg bg-amber-500 text-white font-bold text-[11px] hover:bg-amber-600">Sambung Ulang</button>
                         <button onclick="openInviteModal()" class="underline font-bold text-blue-600 hover:text-blue-800 whitespace-nowrap">Atur / Undang</button>
                     </div>
                 </div>
@@ -656,7 +657,9 @@
             // Koneksi LDR
             peer: null,
             myRoomCode: '',
+            lastPartnerCode: '',
             activeCall: null,
+            dataConn: null,
             localStream: null,
             remoteStream: null,
             partnerSource: 'none',      // 'none' | 'webrtc' | 'simulation' | 'image'
@@ -1285,122 +1288,47 @@
             } else if (bgId === 'sunny_park') {
                 const park = ctx.createLinearGradient(0, 0, 0, H);
                 park.addColorStop(0, '#365314');
-                park.addColorStop(0.45, '#84CC16');
-                park.addColorStop(0.65, '#BEF264');
-                park.addColorStop(1, '#4D7C0F');
-                ctx.fillStyle = park;
-                ctx.fillRect(0, 0, W, H);
-
-                // Dedaunan atas
-                ctx.fillStyle = 'rgba(163, 230, 53, 0.75)';
-                for (let i = 0; i < 45; i++) {
-                    ctx.beginPath();
-                    ctx.arc((i * 47) % W, (i * 29) % (H * 0.42), 24, 0, Math.PI * 2);
-                    ctx.fill();
-                }
-            } else if (bgId === 'watercolor_stars') {
-                ctx.fillStyle = '#F8FAFC';
-                ctx.fillRect(0, 0, W, H);
-                const wash = ctx.createRadialGradient(W * 0.5, H * 0.45, 20, W * 0.5, H * 0.45, 290);
-                wash.addColorStop(0, 'rgba(147, 197, 253, 0.85)');
-                wash.addColorStop(0.6, 'rgba(191, 219, 254, 0.55)');
-                wash.addColorStop(1, 'rgba(248, 250, 252, 0.1)');
-                ctx.fillStyle = wash;
-                ctx.fillRect(0, 0, W, H);
-
-                ctx.strokeStyle = '#FFFFFF';
-                ctx.lineWidth = 4;
-                [[110, 180, 55], [350, 390, 65], [140, 540, 50], [260, 250, 35]].forEach(([sx, sy, sr]) => {
-                    drawStarShape(ctx, sx, sy, 5, sr, sr * 0.45);
-                    ctx.stroke();
-                });
-            } else if (bgId === 'pastel_stars') {
-                ctx.fillStyle = '#CDE7F8';
-                ctx.fillRect(0, 0, W, H);
-                ctx.fillStyle = '#FFFFFF';
-                for (let row = 0; row < 12; row++) {
-                    for (let col = 0; col < 7; col++) {
-                        const offsetX = row % 2 === 0 ? 35 : 70;
-                        drawStarShape(ctx, col * 72 + offsetX, row * 62 + 30, 5, 11, 5);
-                        ctx.fill();
-                    }
-                }
-            } else if (bgId === 'blue_denim') {
-                ctx.fillStyle = '#1E3A8A';
-                ctx.fillRect(0, 0, W, H);
-                ctx.fillStyle = 'rgba(255,255,255,0.08)';
-                for (let y = 0; y < H; y += 4) {
-                    for (let x = (y % 8 === 0 ? 0 : 2); x < W; x += 4) {
-                        ctx.fillRect(x, y, 2, 2);
-                    }
-                }
+        // --- KONEKSI LDR (PEERJS + TURN RELAY LINTAS JARINGAN/NEGARA) ---
+        const ICE_SERVERS_CONFIG = [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+            { urls: 'stun:stun2.l.google.com:19302' },
+            { urls: 'stun:stun.relay.metered.ca:80' },
+            {
+                urls: 'turn:global.relay.metered.ca:80',
+                username: 'e8dd65b92f62d3e365b807c9',
+                credential: 'uWdWNmkhvyqTEEaL'
+            },
+            {
+                urls: 'turn:global.relay.metered.ca:80?transport=tcp',
+                username: 'e8dd65b92f62d3e365b807c9',
+                credential: 'uWdWNmkhvyqTEEaL'
+            },
+            {
+                urls: 'turn:global.relay.metered.ca:443',
+                username: 'e8dd65b92f62d3e365b807c9',
+                credential: 'uWdWNmkhvyqTEEaL'
+            },
+            {
+                urls: 'turns:global.relay.metered.ca:443?transport=tcp',
+                username: 'e8dd65b92f62d3e365b807c9',
+                credential: 'uWdWNmkhvyqTEEaL'
             }
+        ];
 
-            generatedBgCache[bgId] = c;
-            return c;
+        function createLowResStreamForWebRTC(sourceStream) {
+            if (!sourceStream) return createDummyVideoStream();
+            const track = sourceStream.getVideoTracks()[0];
+            if (track && track.applyConstraints) {
+                track.applyConstraints({
+                    width: { ideal: 640, max: 720 },
+                    height: { ideal: 480, max: 540 },
+                    frameRate: { ideal: 24, max: 30 }
+                }).catch(() => {});
+            }
+            return sourceStream;
         }
 
-        function startVirtualBgLoop() {
-            function processFrame() {
-                // Proses sisi kiri (Kamera Lokal)
-                if (state.leftBgId !== 'none') {
-                    const localVid = document.getElementById('localVideo');
-                    const localBgCanvas = document.getElementById('localBgCanvas');
-                    if (localVid && localBgCanvas && localVid.readyState >= 2) {
-                        renderSegmentedVideoFrame(localVid, localBgCanvas, state.leftBgId, state.customLeftBgCanvas, state.isMirrored);
-                    }
-                }
-
-                // Proses sisi kanan (Partner WebRTC)
-                if (state.rightBgId !== 'none' && state.partnerSource === 'webrtc') {
-                    const remoteVid = document.getElementById('remoteVideo');
-                    const partnerBgCanvas = document.getElementById('partnerBgCanvas');
-                    if (remoteVid && partnerBgCanvas && remoteVid.readyState >= 2) {
-                        renderSegmentedVideoFrame(remoteVid, partnerBgCanvas, state.rightBgId, state.customRightBgCanvas, state.isMirrored);
-                    }
-                }
-
-                bgProcessorId = requestAnimationFrame(processFrame);
-            }
-            if (bgProcessorId) cancelAnimationFrame(bgProcessorId);
-            bgProcessorId = requestAnimationFrame(processFrame);
-        }
-
-        function renderSegmentedVideoFrame(videoEl, targetCanvas, bgId, customBgCanvas, mirror) {
-            // Gunakan AI SelfieSegmentation jika model siap
-            if (selfieSegModel) {
-                if (!isSegBusy) {
-                    isSegBusy = true;
-                    currentSegTarget = {
-                        canvas: targetCanvas,
-                        bgId,
-                        customBgCanvas,
-                        mirror
-                    };
-                    selfieSegModel.send({ image: videoEl }).catch(() => {
-                        isSegBusy = false;
-                    });
-                }
-                return;
-            }
-
-            // Fallback cepat jika AI belum termuat
-            const W = 480, H = 720;
-            if (targetCanvas.width !== W) targetCanvas.width = W;
-            if (targetCanvas.height !== H) targetCanvas.height = H;
-
-            const tCtx = targetCanvas.getContext('2d');
-            const bgSource = bgId === 'custom' ? customBgCanvas : getPresetBackgroundCanvas(bgId);
-
-            tCtx.clearRect(0, 0, W, H);
-            if (bgSource) {
-                tCtx.drawImage(bgSource, 0, 0, W, H);
-            }
-            // Gambar video di tengah dengan vignetting lembut agar wajah tetap terlihat jelas
-            drawCoverImage(tCtx, videoEl, 0, 0, W, H, mirror);
-        }
-
-        // --- KONEKSI LDR (PEERJS, SIMULASI PARTNER, UNGGAH FOTO) ---
         function createDummyVideoStream() {
             const c = document.createElement('canvas');
             c.width = 480;
@@ -1425,12 +1353,10 @@
             if (typeof Peer === 'undefined') return;
             try {
                 const peer = new Peer(roomCode, {
+                    debug: 1,
                     config: {
-                        iceServers: [
-                            { urls: 'stun:stun.l.google.com:19302' },
-                            { urls: 'stun:stun1.l.google.com:19302' },
-                            { urls: 'stun:stun2.l.google.com:19302' }
-                        ]
+                        iceServers: ICE_SERVERS_CONFIG,
+                        iceCandidatePoolSize: 10
                     }
                 });
                 state.peer = peer;
@@ -1440,10 +1366,22 @@
                     if (inputEl) inputEl.value = id;
                 });
 
+                peer.on('connection', (conn) => {
+                    setupDataChannel(conn);
+                });
+
                 peer.on('call', async (call) => {
-                    const streamToSend = state.localStream || (await initCamera()) || createDummyVideoStream();
+                    state.lastPartnerCode = call.peer;
+                    const rawStream = state.localStream || (await initCamera()) || createDummyVideoStream();
+                    const streamToSend = createLowResStreamForWebRTC(rawStream);
                     call.answer(streamToSend);
                     handleIncomingCall(call);
+                });
+
+                peer.on('disconnected', () => {
+                    if (peer && !peer.destroyed) {
+                        peer.reconnect();
+                    }
                 });
 
                 peer.on('error', (err) => {
@@ -1457,8 +1395,26 @@
             }
         }
 
+        function setupDataChannel(conn) {
+            state.dataConn = conn;
+            conn.on('data', (data) => {
+                if (data && data.type === 'START_CAPTURE') {
+                    showToast('Partner memulai hitung mundur foto! 📸', 'info');
+                    if (!state.isCapturing) startPhotoSession(true);
+                }
+            });
+        }
+
         function handleIncomingCall(call) {
+            if (state.activeCall && state.activeCall !== call) {
+                try { state.activeCall.close(); } catch (e) {}
+            }
             state.activeCall = call;
+            state.lastPartnerCode = call.peer || state.lastPartnerCode;
+
+            const retryBtn = document.getElementById('btnRetryPeer');
+            if (retryBtn) retryBtn.classList.add('hidden');
+
             call.on('stream', (remoteStream) => {
                 state.remoteStream = remoteStream;
                 state.partnerSource = 'webrtc';
@@ -1466,12 +1422,15 @@
 
                 const remoteVideo = document.getElementById('remoteVideo');
                 remoteVideo.muted = true;
+                remoteVideo.setAttribute('playsinline', '');
                 remoteVideo.srcObject = remoteStream;
                 remoteVideo.classList.remove('hidden');
-                remoteVideo.onloadedmetadata = () => {
+
+                const tryPlay = () => {
                     remoteVideo.play().catch(() => {});
                 };
-                remoteVideo.play().catch(() => {});
+                remoteVideo.onloadedmetadata = tryPlay;
+                tryPlay();
 
                 document.getElementById('simPartnerCanvas').classList.add('hidden');
                 document.getElementById('uploadedPartnerImg').classList.add('hidden');
@@ -1483,15 +1442,50 @@
                 showToast('Partner LDR berhasil masuk ke booth!', 'success');
             });
 
-            call.on('close', () => {
-                if (state.partnerSource === 'webrtc') {
-                    state.partnerSource = 'none';
-                    document.getElementById('remoteVideo').classList.add('hidden');
-                    document.getElementById('partnerEmptyOverlay').classList.remove('hidden');
-                    updatePartnerConnectedUI('Partner terputus', false);
-                    showToast('Koneksi video partner terputus.', 'warning');
+            // Pantau status ICE connection agar tidak mudah terputus di jaringan seluler
+            const monitorIce = setInterval(() => {
+                if (!call || !call.peerConnection) {
+                    clearInterval(monitorIce);
+                    return;
                 }
+                const iceState = call.peerConnection.iceConnectionState;
+                if (iceState === 'failed' || iceState === 'closed') {
+                    clearInterval(monitorIce);
+                    handlePartnerDisconnected();
+                }
+            }, 2500);
+
+            call.on('close', () => {
+                clearInterval(monitorIce);
+                handlePartnerDisconnected();
             });
+
+            call.on('error', () => {
+                clearInterval(monitorIce);
+                handlePartnerDisconnected();
+            });
+        }
+
+        function handlePartnerDisconnected() {
+            if (state.partnerSource === 'webrtc') {
+                state.partnerSource = 'none';
+                document.getElementById('remoteVideo').classList.add('hidden');
+                document.getElementById('partnerBgCanvas').classList.add('hidden');
+                document.getElementById('partnerEmptyOverlay').classList.remove('hidden');
+                updatePartnerConnectedUI('Partner terputus', false);
+                const retryBtn = document.getElementById('btnRetryPeer');
+                if (retryBtn && state.lastPartnerCode) retryBtn.classList.remove('hidden');
+                showToast('Koneksi video terputus. Klik "Sambung Ulang" untuk menghubungkan lagi.', 'warning');
+            }
+        }
+
+        function retryLastPartnerCall() {
+            if (!state.lastPartnerCode) {
+                openInviteModal();
+                return;
+            }
+            document.getElementById('joinRoomCodeInput').value = state.lastPartnerCode;
+            joinPartnerRoom();
         }
 
         async function joinPartnerRoom() {
@@ -1504,9 +1498,18 @@
                 showToast('Layanan koneksi P2P sedang memuat, coba sebentar lagi.', 'warning');
                 return;
             }
+            if (state.peer.disconnected) {
+                state.peer.reconnect();
+            }
+            state.lastPartnerCode = code;
             setBoothMode('ldr');
             showToast(`Menghubungkan ke room ${code}...`);
-            const streamToSend = state.localStream || (await initCamera()) || createDummyVideoStream();
+
+            const conn = state.peer.connect(code, { reliable: true });
+            if (conn) setupDataChannel(conn);
+
+            const rawStream = state.localStream || (await initCamera()) || createDummyVideoStream();
+            const streamToSend = createLowResStreamForWebRTC(rawStream);
             const call = state.peer.call(code, streamToSend);
             if (call) {
                 handleIncomingCall(call);
@@ -1804,8 +1807,11 @@
         }
 
         // --- PROSES PENGAMBILAN FOTO (COUNTDOWN & CAPTURE) ---
-        async function startPhotoSession() {
+        async function startPhotoSession(fromRemoteSync = false) {
             if (state.isCapturing) return;
+            if (!fromRemoteSync && state.dataConn && state.dataConn.open) {
+                try { state.dataConn.send({ type: 'START_CAPTURE' }); } catch (e) {}
+            }
             const total = getRequiredShotCount();
             state.isCapturing = true;
 
